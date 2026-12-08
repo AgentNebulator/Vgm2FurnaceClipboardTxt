@@ -207,38 +207,41 @@ while True:
     q0 = int.from_bytes(q0bytes, "little")
     debugfile.write(f"{q0}\n")
 
-    # - vgm eof command
-    if q0 == 0x66:
-        debugfile.write("--vgm-eof--\n")
-        outputfile.write(" \n")
-        break
-
-    # - delay 1 byte (1..16 samples)
-    if (q0 & 0x70) == 0x70:
-        frameCount = frameCount + (q0 & 0xF) + 1
-        txou1 = f"    #({frameCount})"
-        # debugfile.write(txou1+"\n")
-
-    # - delay 3 bytes (0..65535 samples)
-    if q0 == 0x61:
-        q0 = int.from_bytes(inputfile.read(1), "little")
-        frameCount = frameCount + q0
-        q0 = int.from_bytes(inputfile.read(1), "little")
-        frameCount = frameCount + (q0 * 256)
-        txou1 = f"    #({frameCount})"
-        # debugfile.write(txou1+"\n")
-
-    # - 1 ntsc frame delay, 735 samples
-    if q0 == 0x62:
-        frameCount = frameCount + 735
-        txou1 = f"    #({frameCount})"
-        # debugfile.write(txou1+"\n")
-
+    match q0:
+        case 0x66:  # - vgm end of file command
+            debugfile.write("--vgm-eof--\n")
+            outputfile.write(" \n")
+            break
+        # - delay 3 bytes (0..65535 samples)
+        case 0x61:
+            q0 = int.from_bytes(inputfile.read(1), "little")
+            frameCount = frameCount + q0
+            q0 = int.from_bytes(inputfile.read(1), "little")
+            frameCount = frameCount + (q0 * 256)
+            txou1 = f"    #({frameCount})"
+            # debugfile.write(txou1+"\n")
+            break
+        # - 1 ntsc frame delay, 735 samples
+        case 0x62:
+            frameCount = frameCount + 735
+            txou1 = f"    #({frameCount})"
+            # debugfile.write(txou1+"\n")
+            break
     # - 1 pal frame delay, 882 samples
-    if q0 == 0x63:
-        frameCount = frameCount + 882
-        txou1 = f"    #({frameCount})"
-        # debugfile.write(txou1+"\n")
+        case 0x63:
+            frameCount = frameCount + 882
+            txou1 = f"    #({frameCount})"
+            # debugfile.write(txou1+"\n")
+            break
+        case _ if q0 & 0xF0 == 0x70: # - delay 1 byte (1..16 samples)
+            # sorry this is hacky
+            frameCount = frameCount + (q0 & 0xF) + 1
+            txou1 = f"    #({frameCount})"
+            # debugfile.write(txou1+"\n")
+            break
+    
+
+    
 
     # - updates frameout pulses
     while frameRuler < frameCount:
