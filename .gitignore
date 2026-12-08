@@ -11,3 +11,6 @@ battle.vgm_furnaceclipboard.txt
 battle.vgm
 office.vgm
 town.vgm
+office.vgm_furnaceclipboard_debug.txt
+.gitignore
+office.vgm_furnaceclipboard.txt

@@ -2,6 +2,73 @@ import sys
 import os
 import math
 
+CHIP_CLOCKS = {
+    0x0C: 'PSG',      0x10: 'YM2413',   0x2C: 'YM2612',   0x30: 'YM2151',
+    0x38: 'SegaPCM',  0x40: 'RF5C68',   0x44: 'YM2203',   0x48: 'YM2608',
+    0x4C: 'YM2610',   0x50: 'YM3812',   0x54: 'YM3526',   0x58: 'Y8950',
+    0x5C: 'YMF262',   0x60: 'YMF278B',  0x64: 'YMF271',   0x68: 'YMZ280B',
+    0x6C: 'RF5C164',  0x70: 'PWM',      0x74: 'AY8910',   0x80: 'GBDMG',
+    0x84: 'NESAPU',   0x88: 'MultiPCM', 0x8C: 'UPD7759',  0x90: 'OKIM6258',
+    0x98: 'OKIM6295', 0x9C: 'K051649',  0xA0: 'K054539',  0xA4: 'HuC6280',
+    0xA8: 'C140',     0xAC: 'K053260',  0xB0: 'Pokey',    0xB4: 'QSound',
+    0xB8: 'SCSP',     0xC0: 'WSwan',    0xC4: 'VSU',      0xC8: 'SAA1099',
+    0xCC: 'ES5503',   0xD0: 'ES5506',   0xD8: 'X1_010',   0xDC: 'C352',
+    0xE0: 'GA20',     0xE4: 'Mikey',    0xE8: 'K007232',  0xEC: 'K005289',
+    0xF0: 'OKIM5205', 0xF4: 'OKIM5232', 0xF8: 'BSMT2000', 0xFC: 'ICS2115',
+}
+
+CHIP_SPECIFIC_COMMANDS = {
+    'PSG':      [0x50, 0x4F, 0x30, 0x3F],
+    'YM2413':   [0x51, 0xA1],
+    'YM2612':   [0x52, 0x53, 0xA2, 0xA3, 0xE0] + list(range(0x80, 0x90)),
+    'YM2151':   [0x54, 0xA4],
+    'YM2203':   [0x55, 0xA5],
+    'YM2608':   [0x56, 0x57, 0xA6, 0xA7],
+    'YM2610':   [0x58, 0x59, 0xA8, 0xA9],
+    'YM3812':   [0x5A, 0xAA],
+    'YM3526':   [0x5B, 0xAB],
+    'Y8950':    [0x5C, 0xAC],
+    'YMZ280B':  [0x5D, 0xAD],
+    'YMF262':   [0x5E, 0x5F, 0xAE, 0xAF],
+    'YMF278B':  [0xD0],
+    'YMF271':   [0xD1],
+    'K051649':  [0xD2],
+    'K054539':  [0xD3],
+    'C140':     [0xD4],
+    'ES5503':   [0xD5],
+    'ES5506':   [0xBE, 0xD6],
+    'RF5C68':   [0xB0, 0xC1],
+    'RF5C164':  [0xB1, 0xC2],
+    'PWM':      [0xB2],
+    'GBDMG':    [0xB3],
+    'NESAPU':   [0xB4],
+    'MultiPCM': [0xB5, 0xC3],
+    'UPD7759':  [0xB6],
+    'OKIM6258': [0xB7],
+    'OKIM6295': [0xB8],
+    'HuC6280':  [0xB9],
+    'K053260':  [0xBA],
+    'Pokey':    [0xBB],
+    'WSwan':    [0xBC, 0xC6],
+    'SAA1099':  [0xBD],
+    'GA20':     [0xBF],
+    'SegaPCM':  [0xC0],
+    'QSound':   [0xC4],
+    'SCSP':     [0xC5],
+    'VSU':      [0xC7],
+    'X1_010':   [0xC8],
+    'BSMT2000': [0xC9],
+    'C352':     [0xE1],
+    'AY8910':   [0xA0, 0x31],
+    'Mikey':    [0x40],
+    'K007232':  [0x41],
+    'K005289':  [0x42],
+    'OKIM5232': [0x43],
+    'ICS2115':  [0x44],
+    'OKIM5205': [0x32],
+}
+
+# currently does ym2203 only
 # TN: vgz support added by AgentNebulator
 try:
     import gzip
@@ -48,9 +115,9 @@ instch: str = "0102030404040404"
 # creates an array of n+1 elements for some reason
 # i'm not sure if the extra one is used though?
 # might be a mistake in this program
-frqaa = [0 for _ in range(16+1)]
+psgFrequency = [0 for _ in range(16+1)]
 frqka = [0 for _ in range(16+1)]
-volaa = [0 for _ in range(16+1)]
+psgVolume = [0 for _ in range(16+1)]
 volka = [0 for _ in range(16+1)]
 wfca = [[0 for _ in range(32+1)] for _ in range(32+1)]
 
@@ -140,11 +207,30 @@ inputfile.close()
 
 # fixes weirdness with "wrong information"
 # the header size is dependent on the version of the VGM
-dataOffset = (headerValue[0x34] + headerValue[0x35]*256
-              + headerValue[0x36]*65536 + headerValue[0x37]*16777216)
-headerAmount: int = 0x34 + dataOffset if dataOffset else 0x40
+rawDataOffset = int.from_bytes(headerValue[0x34:0x38], "little")
+dataOffset = 0x34 + rawDataOffset if rawDataOffset else 0x40
+headerAmount = dataOffset
 
-ttsam = (
+extraOffset = int.from_bytes(headerValue[0xBC:0xC0], "little")
+limit = min(dataOffset, 0xBC + extraOffset if extraOffset else dataOffset) # how far it's safe to read clock fields
+
+myChips = {}
+for chipOffset, chipName in CHIP_CLOCKS.items():
+    if chipOffset + 4 > limit:
+        continue
+    rawClock = int.from_bytes(headerValue[chipOffset:chipOffset+4], "little")
+    isDualChip = bool(rawClock & 0x40000000)
+    clock = rawClock & 0x3FFFFFFF
+    if 1_000_000 <= clock <= 100_000_000:
+        myChips[chipName] = clock
+
+myChipCommands = []
+for chip in myChips:
+    for command in CHIP_SPECIFIC_COMMANDS[chip]:
+        myChipCommands.append(command)
+#print(myChipCommands)
+
+totalSamples = (
     headerValue[0x18] + headerValue[0x19] * 256 + headerValue[0x1A] * 65536 + headerValue[0x1B] * 16777216
 )
 
@@ -182,6 +268,10 @@ while True:
     # debugfile.write(f"{q0}\n")
 
     match q0:
+        case _ if q0 in myChipCommands:
+            print(q0)
+            pass
+            # handed later
         case 0x61: # - delay 3 bytes (0..65535 samples)
             q0 = int.from_bytes(inputfile.read(1), "little")
             frameCount = frameCount + q0
@@ -213,24 +303,27 @@ while True:
             inputfile.read(blockSize) # skip the payload
             # Sorry this sucks it'll lose a bunch of data but I just want it to run lol
         case _:
-            if q0 & 0xF0 == 0x70: # - delay 1 byte (1..16 samples)
-                # sorry this is hacky
+            if q0 & 0xF0 == 0x70:
                 frameCount = frameCount + (q0 & 0xF) + 1
                 txou1 = f"    #({frameCount})"
-                # debugfile.write(txou1+"\n")
 
-            # Unhandled commands.
+            # a bunch of unhandled commands, sorted by size
+            elif 0x30 <= q0 <= 0x3F or q0 in (0x4F, 0x50, 0x94):
+                inputfile.read(1)
             elif 0x40 <= q0 <= 0x4E or 0x51 <= q0 <= 0x5F or 0xA0 <= q0 <= 0xBF:
-                # unhandled commands with byte size 2
                 inputfile.read(2)
             elif 0xC0 <= q0 <= 0xDF:
-                # unhandled commands with byte size 3
                 inputfile.read(3)
-            elif 0xE0 <= q0 <= 0xFF:
-                # unhandled commands with byte size 4
+            elif q0 in (0x90, 0x91, 0x95) or 0xE0 <= q0 <= 0xFF:
                 inputfile.read(4)
-            else:
-                debugfile.write(f"SCARY UNKNOWN VALUE {q0}\n")
+            elif q0 == 0x92:
+                inputfile.read(5)
+            elif q0 == 0x93:
+                inputfile.read(10)
+            elif 0x80 <= q0 <= 0x8F:
+                pass        # YM2612 DAC + wait, zero operands
+            #else:
+                #debugfile.write(f"SCARY UNKNOWN VALUE {q0}\n")
 
             
 
@@ -281,17 +374,17 @@ while True:
             psgChannelIndex = int(q0 / 2) + 3
             q0 = int.from_bytes(inputfile.read(1), "little")
             if q0qq % 2 == 0:
-                frqaa[psgChannelIndex] = (
-                    (frqaa[psgChannelIndex] & 0xF00) | (q0 & 0x0FF)       # - fine
+                psgFrequency[psgChannelIndex] = (
+                    (psgFrequency[psgChannelIndex] & 0xF00) | (q0 & 0x0FF)       # - fine
                 )
             else:
-                frqaa[psgChannelIndex] = (
-                    ((q0*256) & 0xF00) | (frqaa[psgChannelIndex] & 0x0FF)  # - coarse
+                psgFrequency[psgChannelIndex] = (
+                    ((q0*256) & 0xF00) | (psgFrequency[psgChannelIndex] & 0x0FF)  # - coarse
                 )
 
             # TN: another weird adaptation
             index = 12 * psgChannelIndex
-            value = noteFrequencyOutput(frqaa[psgChannelIndex], 0) + "00"
+            value = noteFrequencyOutput(psgFrequency[psgChannelIndex], 0) + "00"
             lineTextTemplate2 = lineTextTemplate[:index] + value + lineTextTemplate[index+len(value):]
             lineTextCurrent = lineTextCurrent[:index] + value + lineTextCurrent[index+len(value):]
             debugfile.write(lineTextTemplate2+"\n")
@@ -303,11 +396,11 @@ while True:
         elif 8 <= q0 <= 10:
             chqq = (q0 - 8) + 3
             q0 = int.from_bytes(inputfile.read(1), "little")
-            volaa[chqq] = q0 & 0x0F
+            psgVolume[chqq] = q0 & 0x0F
 
             # TN: make sure this is correct, original used right$()
             index = (12*chqq)+5
-            value = (hex(0x100 + volaa[chqq])[-2:]).upper()
+            value = (hex(0x100 + psgVolume[chqq])[-2:]).upper()
             lineTextTemplate2 = lineTextTemplate[:index] + value + lineTextTemplate[index+len(value):]
             lineTextCurrent = lineTextCurrent[:index] + value + lineTextCurrent[index+len(value):]
             debugfile.write(lineTextTemplate2+"\n")
