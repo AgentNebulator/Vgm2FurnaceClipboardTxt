@@ -5,3 +5,9 @@
 /13 Battle BGM 3 (Finals).vgm
 /13 Battle BGM 3 (Finals).vgm_furnaceclipboard.txt
 13 Battle BGM 3 (Finals).vgm_furnaceclipboard_debug.txt
+battle.vgm_furnaceclipboard_debug.txt
+.gitignore
+battle.vgm_furnaceclipboard.txt
+battle.vgm
+office.vgm
+town.vgm
