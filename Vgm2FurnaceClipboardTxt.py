@@ -281,6 +281,14 @@ def vgmOperandCount(command) -> int:
         return 11
     return 0
 
+def writeCell(index, value):
+    # Add note value to the current row at position "index", and mark "trg" to show that we changed the file
+    global lineTextCurrent, trg
+    preview = lineTextTemplate[:index] + value + lineTextTemplate[index+len(value):]
+    lineTextCurrent = lineTextCurrent[:index] + value + lineTextCurrent[index+len(value):]
+    debugfile.write(preview + "\n")
+    trg = 1
+
 # TN: the loop will break when inputfile ends
 while True:
 
@@ -357,81 +365,45 @@ while True:
     # - token 0x55 gets registers and values to ym2203 output
     match q0:
         case 0x55:
-
-            q0 = int.from_bytes(inputfile.read(1), "little")
+            register = operands[0]
+            data = operands[1]
 
             # -------------------------------------------------------------------------------
-            # - frequencies/notes on psg - channel 3 to 5
+             # - PSG frequency, channels 3 to 5 (registers 0x00-0x05)
+            if 0 <= register <= 5:
+                psgChannelIndex = (register >> 1) + 3
+                if register % 2 == 0:                                   # - fine
+                    psgFrequency[psgChannelIndex] = (psgFrequency[psgChannelIndex] & 0xF00) | data
+                else:                                                   # - coarse
+                    psgFrequency[psgChannelIndex] = ((data * 256) & 0xF00) | (psgFrequency[psgChannelIndex] & 0x0FF)
 
-            if 0 <= q0 <= 5:
-                q0qq = q0
-                psgChannelIndex = int(q0 / 2) + 3
-                q0 = int.from_bytes(inputfile.read(1), "little")
-                if q0qq % 2 == 0:
-                    psgFrequency[psgChannelIndex] = (
-                        (psgFrequency[psgChannelIndex] & 0xF00) | (q0 & 0x0FF)       # - fine
-                    )
+                writeCell(12 * psgChannelIndex,
+                          noteFrequencyOutput(psgFrequency[psgChannelIndex], 0) + "00")
+
+            # -------------------------------------------------------------------------------
+              # - PSG volume, channels 3 to 5 (registers 0x08-0x0A)
+            elif 8 <= register <= 10:
+                psgChannelIndex = (register - 8) + 3
+                psgVolume[psgChannelIndex] = data & 0x0F
+
+                writeCell(12 * psgChannelIndex + 5,
+                          (hex(0x100 + psgVolume[psgChannelIndex])[-2:]).upper())
+
+            # -------------------------------------------------------------------------------
+             # - FM frequency: 0xA0-0xA2 are F-Num low, 0xA4-0xA6 are F-Num high + block
+            elif register & 0xF8 == 0xA0 and (register & 0x03) <= 2:
+                fmChannelIndex = register & 0x03
+                if register & 0x04:
+                    fnumh[fmChannelIndex] = data
                 else:
-                    psgFrequency[psgChannelIndex] = (
-                        ((q0*256) & 0xF00) | (psgFrequency[psgChannelIndex] & 0x0FF)  # - coarse
-                    )
+                    fnuml[fmChannelIndex] = data
 
-                # TN: another weird adaptation
-                index = 12 * psgChannelIndex
-                value = noteFrequencyOutput(psgFrequency[psgChannelIndex], 0) + "00"
-                lineTextTemplate2 = lineTextTemplate[:index] + value + lineTextTemplate[index+len(value):]
-                lineTextCurrent = lineTextCurrent[:index] + value + lineTextCurrent[index+len(value):]
-                debugfile.write(lineTextTemplate2+"\n")
-                trg = 1
-
-            # -------------------------------------------------------------------------------
-            # - volume on psg, channels 3 to 5
-
-            elif 8 <= q0 <= 10:
-                chqq = (q0 - 8) + 3
-                q0 = int.from_bytes(inputfile.read(1), "little")
-                psgVolume[chqq] = q0 & 0x0F
-
-                # TN: make sure this is correct, original used right$()
-                index = (12*chqq)+5
-                value = (hex(0x100 + psgVolume[chqq])[-2:]).upper()
-                lineTextTemplate2 = lineTextTemplate[:index] + value + lineTextTemplate[index+len(value):]
-                lineTextCurrent = lineTextCurrent[:index] + value + lineTextCurrent[index+len(value):]
-                debugfile.write(lineTextTemplate2+"\n")
-                trg = 1
-
-            # -------------------------------------------------------------------------------
-            # -fnum1
-            elif q0 & 0xFC == 0xA0:
-                fmChannelIndex = q0 & 0x03
-                q0 = int.from_bytes(inputfile.read(1), "little")
-                fnuml[fmChannelIndex] = q0
                 fnumw[fmChannelIndex] = fnuml[fmChannelIndex] + ((fnumh[fmChannelIndex] & 0x07) * 256)
-                fblk[fmChannelIndex] = (fnumh[fmChannelIndex] & 0x38) / 8
-                ffqv[fmChannelIndex] = fnumw[fmChannelIndex] * (2**fblk[fmChannelIndex])
+                fblk[fmChannelIndex] = (fnumh[fmChannelIndex] & 0x38) >> 3
+                ffqv[fmChannelIndex] = fnumw[fmChannelIndex] * (2 ** fblk[fmChannelIndex])
 
-                index = 12*fmChannelIndex
-                value = noteFrequencyOutput(ffqv[fmChannelIndex], 1) + "00"
-                lineTextTemplate2 = lineTextTemplate[:index] + value + lineTextTemplate[index+len(value):]
-                lineTextCurrent = lineTextCurrent[:index] + value + lineTextCurrent[index+len(value):]
-                debugfile.write(lineTextTemplate2+"\n")
-                trg = 1
-
-            # -fnum2,block
-            elif q0 & 0xFC == 0xA4:
-                fmChannelIndex = q0 & 0x03
-                q0 = int.from_bytes(inputfile.read(1), "little")
-                fnumh[fmChannelIndex] = q0
-                fnumw[fmChannelIndex] = fnuml[fmChannelIndex] + ((fnumh[fmChannelIndex] & 0x07) * 256)
-                fblk[fmChannelIndex] = ((fnumh[fmChannelIndex] & 0x38) / 8)
-                ffqv[fmChannelIndex] = fnumw[fmChannelIndex] * (2**fblk[fmChannelIndex])
-
-                index = (12*fmChannelIndex)
-                value = noteFrequencyOutput(ffqv[fmChannelIndex], 1) + "00"
-                lineTextTemplate2 = lineTextTemplate[:index] + value + lineTextTemplate[index+len(value):]
-                lineTextCurrent = lineTextCurrent[:index] + value + lineTextCurrent[index+len(value):]
-                debugfile.write(lineTextTemplate2+"\n")
-                trg = 1
+                writeCell(12 * fmChannelIndex,
+                          noteFrequencyOutput(ffqv[fmChannelIndex], 1) + "00")
     # -------------------------------------------------------------------------------
         case 0xBC:
             pass
