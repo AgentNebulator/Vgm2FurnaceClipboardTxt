@@ -209,7 +209,7 @@ inputfile.close()
 # the header size is dependent on the version of the VGM
 rawDataOffset = int.from_bytes(headerValue[0x34:0x38], "little")
 dataOffset = 0x34 + rawDataOffset if rawDataOffset else 0x40
-headerAmount = dataOffset
+headerAmount: int = dataOffset
 
 extraOffset = int.from_bytes(headerValue[0xBC:0xC0], "little")
 limit = min(dataOffset, 0xBC + extraOffset if extraOffset else dataOffset) # how far it's safe to read clock fields
@@ -228,7 +228,11 @@ myChipCommands = []
 for chip in myChips:
     for command in CHIP_SPECIFIC_COMMANDS[chip]:
         myChipCommands.append(command)
-#print(myChipCommands)
+
+CURRENTLY_HANDLED_CHIPS = {"YM2203"}
+unhandled = [c for c in myChips if c not in CURRENTLY_HANDLED_CHIPS]
+if unhandled:
+    print("detected but not transcribed:", ", ".join(unhandled))
 
 totalSamples = (
     headerValue[0x18] + headerValue[0x19] * 256 + headerValue[0x1A] * 65536 + headerValue[0x1B] * 16777216
@@ -257,6 +261,26 @@ for eee in range(headerAmount):
 
 txou1: str = f"    #({frameCount})"
 
+def vgmOperandCount(command) -> int:
+    # How many bytes follow a command
+    if command in (0x62, 0x63, 0x66) or 0x70 <= command <= 0x7F or 0x80 <= command <= 0x8F:
+        return 0
+    if 0x30 <= command <= 0x3F or command in (0x4F, 0x50, 0x94):
+        return 1
+    if command == 0x61 or 0x40 <= command <= 0x4E or 0x51 <= command <= 0x5F or 0xA0 <= command <= 0xBF:
+        return 2
+    if 0xC0 <= command <= 0xDF:
+        return 3
+    if command in (0x90, 0x91, 0x95) or 0xE0 <= command <= 0xFF:
+        return 4
+    if command == 0x92:
+        return 5
+    if command == 0x93:
+        return 10
+    if command == 0x68:
+        return 11
+    return 0
+
 # TN: the loop will break when inputfile ends
 while True:
 
@@ -267,63 +291,31 @@ while True:
     q0 = int.from_bytes(q0bytes, "little")
     # debugfile.write(f"{q0}\n")
 
-    match q0:
-        case _ if q0 in myChipCommands:
-            print(q0)
-            pass
-            # handed later
-        case 0x61: # - delay 3 bytes (0..65535 samples)
-            q0 = int.from_bytes(inputfile.read(1), "little")
-            frameCount = frameCount + q0
-            q0 = int.from_bytes(inputfile.read(1), "little")
-            frameCount = frameCount + (q0 * 256)
-            txou1 = f"    #({frameCount})"
-            # debugfile.write(txou1+"\n")
-        case 0x62: # - 1 ntsc frame delay, 735 samples
-            frameCount = frameCount + 735
-            txou1 = f"    #({frameCount})"
-            # debugfile.write(txou1+"\n")
-        case 0x63: # - 1 pal frame delay, 882 samples
-            frameCount = frameCount + 882
-            txou1 = f"    #({frameCount})"
-            # debugfile.write(txou1+"\n")
-        case 0x66:  # - vgm end of file command
-            debugfile.write("--vgm-eof--\n")
-            outputfile.write(" \n")
-            break # It's the end of the file so #imout
-        case 0x67: # data blocks
-            # "VGM command 0x67 specifies a data block.
-            # These are used to store large amounts of data,
-            # which can be used in parallel with the normal
-            # VGM data stream. The data block format is:
-            # 0x67 0x66 tt ss ss ss ss (data)"
+    if q0 == 0x66:                      # end of stream
+        debugfile.write("--vgm-eof--\n")
+        outputfile.write(" \n")
+        break
 
-            inputfile.read(2) # skip those first two bytes of the block
-            blockSize = int.from_bytes(inputfile.read(4), "little")
-            inputfile.read(blockSize) # skip the payload
-            # Sorry this sucks it'll lose a bunch of data but I just want it to run lol
-        case _:
-            if q0 & 0xF0 == 0x70:
-                frameCount = frameCount + (q0 & 0xF) + 1
-                txou1 = f"    #({frameCount})"
+    if q0 == 0x67:           # data block: 0x67 0x66 tt ss ss ss ss (payload)
+        inputfile.read(2)
+        blockSize = int.from_bytes(inputfile.read(4), "little")
+        inputfile.read(blockSize)
+        operands = b""
+    else:
+        operands = inputfile.read(vgmOperandCount(q0))
 
-            # a bunch of unhandled commands, sorted by size
-            elif 0x30 <= q0 <= 0x3F or q0 in (0x4F, 0x50, 0x94):
-                inputfile.read(1)
-            elif 0x40 <= q0 <= 0x4E or 0x51 <= q0 <= 0x5F or 0xA0 <= q0 <= 0xBF:
-                inputfile.read(2)
-            elif 0xC0 <= q0 <= 0xDF:
-                inputfile.read(3)
-            elif q0 in (0x90, 0x91, 0x95) or 0xE0 <= q0 <= 0xFF:
-                inputfile.read(4)
-            elif q0 == 0x92:
-                inputfile.read(5)
-            elif q0 == 0x93:
-                inputfile.read(10)
-            elif 0x80 <= q0 <= 0x8F:
-                pass        # YM2612 DAC + wait, zero operands
-            #else:
-                #debugfile.write(f"SCARY UNKNOWN VALUE {q0}\n")
+    # - delays advance the sample counter
+    if q0 == 0x61:
+        frameCount = frameCount + operands[0] + (operands[1] * 256)
+    elif q0 == 0x62:
+        frameCount = frameCount + 735
+    elif q0 == 0x63:
+        frameCount = frameCount + 882
+    elif 0x70 <= q0 <= 0x7F:
+        frameCount = frameCount + (q0 & 0x0F) + 1
+    elif 0x80 <= q0 <= 0x8F:            # YM2612 DAC write + wait
+        frameCount = frameCount + (q0 & 0x0F)
+    txou1 = f"    #({frameCount})"
 
             
 
@@ -363,83 +355,92 @@ while True:
     # - ym2203
 
     # - token 0x55 gets registers and values to ym2203 output
-    if q0 == 0x55:
-        q0 = int.from_bytes(inputfile.read(1), "little")
+    match q0:
+        case 0x55:
 
-        # -------------------------------------------------------------------------------
-        # - frequencies/notes on psg - channel 3 to 5
-
-        if 0 <= q0 <= 5:
-            q0qq = q0
-            psgChannelIndex = int(q0 / 2) + 3
             q0 = int.from_bytes(inputfile.read(1), "little")
-            if q0qq % 2 == 0:
-                psgFrequency[psgChannelIndex] = (
-                    (psgFrequency[psgChannelIndex] & 0xF00) | (q0 & 0x0FF)       # - fine
-                )
-            else:
-                psgFrequency[psgChannelIndex] = (
-                    ((q0*256) & 0xF00) | (psgFrequency[psgChannelIndex] & 0x0FF)  # - coarse
-                )
 
-            # TN: another weird adaptation
-            index = 12 * psgChannelIndex
-            value = noteFrequencyOutput(psgFrequency[psgChannelIndex], 0) + "00"
-            lineTextTemplate2 = lineTextTemplate[:index] + value + lineTextTemplate[index+len(value):]
-            lineTextCurrent = lineTextCurrent[:index] + value + lineTextCurrent[index+len(value):]
-            debugfile.write(lineTextTemplate2+"\n")
-            trg = 1
+            # -------------------------------------------------------------------------------
+            # - frequencies/notes on psg - channel 3 to 5
 
-        # -------------------------------------------------------------------------------
-        # - volume on psg, channels 3 to 5
+            if 0 <= q0 <= 5:
+                q0qq = q0
+                psgChannelIndex = int(q0 / 2) + 3
+                q0 = int.from_bytes(inputfile.read(1), "little")
+                if q0qq % 2 == 0:
+                    psgFrequency[psgChannelIndex] = (
+                        (psgFrequency[psgChannelIndex] & 0xF00) | (q0 & 0x0FF)       # - fine
+                    )
+                else:
+                    psgFrequency[psgChannelIndex] = (
+                        ((q0*256) & 0xF00) | (psgFrequency[psgChannelIndex] & 0x0FF)  # - coarse
+                    )
 
-        elif 8 <= q0 <= 10:
-            chqq = (q0 - 8) + 3
-            q0 = int.from_bytes(inputfile.read(1), "little")
-            psgVolume[chqq] = q0 & 0x0F
+                # TN: another weird adaptation
+                index = 12 * psgChannelIndex
+                value = noteFrequencyOutput(psgFrequency[psgChannelIndex], 0) + "00"
+                lineTextTemplate2 = lineTextTemplate[:index] + value + lineTextTemplate[index+len(value):]
+                lineTextCurrent = lineTextCurrent[:index] + value + lineTextCurrent[index+len(value):]
+                debugfile.write(lineTextTemplate2+"\n")
+                trg = 1
 
-            # TN: make sure this is correct, original used right$()
-            index = (12*chqq)+5
-            value = (hex(0x100 + psgVolume[chqq])[-2:]).upper()
-            lineTextTemplate2 = lineTextTemplate[:index] + value + lineTextTemplate[index+len(value):]
-            lineTextCurrent = lineTextCurrent[:index] + value + lineTextCurrent[index+len(value):]
-            debugfile.write(lineTextTemplate2+"\n")
-            trg = 1
+            # -------------------------------------------------------------------------------
+            # - volume on psg, channels 3 to 5
 
-        # -------------------------------------------------------------------------------
-        # -fnum1
-        elif q0 & 0xFC == 0xA0:
-            fmChannelIndex = q0 & 0x03
-            q0 = int.from_bytes(inputfile.read(1), "little")
-            fnuml[fmChannelIndex] = q0
-            fnumw[fmChannelIndex] = fnuml[fmChannelIndex] + ((fnumh[fmChannelIndex] & 0x07) * 256)
-            fblk[fmChannelIndex] = (fnumh[fmChannelIndex] & 0x38) / 8
-            ffqv[fmChannelIndex] = fnumw[fmChannelIndex] * (2**fblk[fmChannelIndex])
+            elif 8 <= q0 <= 10:
+                chqq = (q0 - 8) + 3
+                q0 = int.from_bytes(inputfile.read(1), "little")
+                psgVolume[chqq] = q0 & 0x0F
 
-            index = 12*fmChannelIndex
-            value = noteFrequencyOutput(ffqv[fmChannelIndex], 1) + "00"
-            lineTextTemplate2 = lineTextTemplate[:index] + value + lineTextTemplate[index+len(value):]
-            lineTextCurrent = lineTextCurrent[:index] + value + lineTextCurrent[index+len(value):]
-            debugfile.write(lineTextTemplate2+"\n")
-            trg = 1
+                # TN: make sure this is correct, original used right$()
+                index = (12*chqq)+5
+                value = (hex(0x100 + psgVolume[chqq])[-2:]).upper()
+                lineTextTemplate2 = lineTextTemplate[:index] + value + lineTextTemplate[index+len(value):]
+                lineTextCurrent = lineTextCurrent[:index] + value + lineTextCurrent[index+len(value):]
+                debugfile.write(lineTextTemplate2+"\n")
+                trg = 1
 
-        # -fnum2,block
-        elif q0 & 0xFC == 0xA4:
-            fmChannelIndex = q0 & 0x03
-            q0 = int.from_bytes(inputfile.read(1), "little")
-            fnumh[fmChannelIndex] = q0
-            fnumw[fmChannelIndex] = fnuml[fmChannelIndex] + ((fnumh[fmChannelIndex] & 0x07) * 256)
-            fblk[fmChannelIndex] = ((fnumh[fmChannelIndex] & 0x38) / 8)
-            ffqv[fmChannelIndex] = fnumw[fmChannelIndex] * (2**fblk[fmChannelIndex])
+            # -------------------------------------------------------------------------------
+            # -fnum1
+            elif q0 & 0xFC == 0xA0:
+                fmChannelIndex = q0 & 0x03
+                q0 = int.from_bytes(inputfile.read(1), "little")
+                fnuml[fmChannelIndex] = q0
+                fnumw[fmChannelIndex] = fnuml[fmChannelIndex] + ((fnumh[fmChannelIndex] & 0x07) * 256)
+                fblk[fmChannelIndex] = (fnumh[fmChannelIndex] & 0x38) / 8
+                ffqv[fmChannelIndex] = fnumw[fmChannelIndex] * (2**fblk[fmChannelIndex])
 
-            index = (12*fmChannelIndex)
-            value = noteFrequencyOutput(ffqv[fmChannelIndex], 1) + "00"
-            lineTextTemplate2 = lineTextTemplate[:index] + value + lineTextTemplate[index+len(value):]
-            lineTextCurrent = lineTextCurrent[:index] + value + lineTextCurrent[index+len(value):]
-            debugfile.write(lineTextTemplate2+"\n")
-            trg = 1
+                index = 12*fmChannelIndex
+                value = noteFrequencyOutput(ffqv[fmChannelIndex], 1) + "00"
+                lineTextTemplate2 = lineTextTemplate[:index] + value + lineTextTemplate[index+len(value):]
+                lineTextCurrent = lineTextCurrent[:index] + value + lineTextCurrent[index+len(value):]
+                debugfile.write(lineTextTemplate2+"\n")
+                trg = 1
+
+            # -fnum2,block
+            elif q0 & 0xFC == 0xA4:
+                fmChannelIndex = q0 & 0x03
+                q0 = int.from_bytes(inputfile.read(1), "little")
+                fnumh[fmChannelIndex] = q0
+                fnumw[fmChannelIndex] = fnuml[fmChannelIndex] + ((fnumh[fmChannelIndex] & 0x07) * 256)
+                fblk[fmChannelIndex] = ((fnumh[fmChannelIndex] & 0x38) / 8)
+                ffqv[fmChannelIndex] = fnumw[fmChannelIndex] * (2**fblk[fmChannelIndex])
+
+                index = (12*fmChannelIndex)
+                value = noteFrequencyOutput(ffqv[fmChannelIndex], 1) + "00"
+                lineTextTemplate2 = lineTextTemplate[:index] + value + lineTextTemplate[index+len(value):]
+                lineTextCurrent = lineTextCurrent[:index] + value + lineTextCurrent[index+len(value):]
+                debugfile.write(lineTextTemplate2+"\n")
+                trg = 1
     # -------------------------------------------------------------------------------
+        case 0xBC:
+            pass
+            #print(q0)
     # -------------------------------------------------------------------------------
+        case _:
+            pass
+            #print(q0)
+
 
 inputfile.close()
 outputfile.close()
