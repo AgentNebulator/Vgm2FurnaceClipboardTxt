@@ -6,88 +6,15 @@
 
 import argparse
 import os
-import math
+from vgmtables import CHIP_CLOCKS, COMMAND_TO_CHIP, VGM_TO_FURNACE, vgmOperandCount
+from furnacehelper import channelTextTemplate, clipboardString, PATTERN_SIZE, hzToNoteName, patternHeader, WEIRD_LINE
 
 try:
     import gzip
 except ImportError:
     gzip = None
 
-# big table definitions and stuff
-CHIP_CLOCKS = {
-    0x0C: 'PSG',      0x10: 'YM2413',   0x2C: 'YM2612',   0x30: 'YM2151',
-    0x38: 'SegaPCM',  0x40: 'RF5C68',   0x44: 'YM2203',   0x48: 'YM2608',
-    0x4C: 'YM2610',   0x50: 'YM3812',   0x54: 'YM3526',   0x58: 'Y8950',
-    0x5C: 'YMF262',   0x60: 'YMF278B',  0x64: 'YMF271',   0x68: 'YMZ280B',
-    0x6C: 'RF5C164',  0x70: 'PWM',      0x74: 'AY8910',   0x80: 'GBDMG',
-    0x84: 'NESAPU',   0x88: 'MultiPCM', 0x8C: 'UPD7759',  0x90: 'OKIM6258',
-    0x98: 'OKIM6295', 0x9C: 'K051649',  0xA0: 'K054539',  0xA4: 'HuC6280',
-    0xA8: 'C140',     0xAC: 'K053260',  0xB0: 'Pokey',    0xB4: 'QSound',
-    0xB8: 'SCSP',     0xC0: 'WSwan',    0xC4: 'VSU',      0xC8: 'SAA1099',
-    0xCC: 'ES5503',   0xD0: 'ES5506',   0xD8: 'X1_010',   0xDC: 'C352',
-    0xE0: 'GA20',     0xE4: 'Mikey',    0xE8: 'K007232',  0xEC: 'K005289',
-    0xF0: 'OKIM5205', 0xF4: 'OKIM5232', 0xF8: 'BSMT2000', 0xFC: 'ICS2115',
-}
-
-# Commands to ignore if we're not dealing with a specific chip
-CHIP_SPECIFIC_COMMANDS = {
-    'PSG':      [0x50, 0x4F, 0x30, 0x3F],
-    'YM2413':   [0x51, 0xA1],
-    'YM2612':   [0x52, 0x53, 0xA2, 0xA3, 0xE0] + list(range(0x80, 0x90)),
-    'YM2151':   [0x54, 0xA4],
-    'YM2203':   [0x55, 0xA5],
-    'YM2608':   [0x56, 0x57, 0xA6, 0xA7],
-    'YM2610':   [0x58, 0x59, 0xA8, 0xA9],
-    'YM3812':   [0x5A, 0xAA],
-    'YM3526':   [0x5B, 0xAB],
-    'Y8950':    [0x5C, 0xAC],
-    'YMZ280B':  [0x5D, 0xAD],
-    'YMF262':   [0x5E, 0x5F, 0xAE, 0xAF],
-    'YMF278B':  [0xD0],
-    'YMF271':   [0xD1],
-    'K051649':  [0xD2],
-    'K054539':  [0xD3],
-    'C140':     [0xD4],
-    'ES5503':   [0xD5],
-    'ES5506':   [0xBE, 0xD6],
-    'RF5C68':   [0xB0, 0xC1],
-    'RF5C164':  [0xB1, 0xC2],
-    'PWM':      [0xB2],
-    'GBDMG':    [0xB3],
-    'NESAPU':   [0xB4],
-    'MultiPCM': [0xB5, 0xC3],
-    'UPD7759':  [0xB6],
-    'OKIM6258': [0xB7],
-    'OKIM6295': [0xB8],
-    'HuC6280':  [0xB9],
-    'K053260':  [0xBA],
-    'Pokey':    [0xBB],
-    'WSwan':    [0xBC, 0xC6],
-    'SAA1099':  [0xBD],
-    'GA20':     [0xBF],
-    'SegaPCM':  [0xC0],
-    'QSound':   [0xC4],
-    'SCSP':     [0xC5],
-    'VSU':      [0xC7],
-    'X1_010':   [0xC8],
-    'BSMT2000': [0xC9],
-    'C352':     [0xE1],
-    'AY8910':   [0xA0, 0x31],
-    'Mikey':    [0x40],
-    'K007232':  [0x41],
-    'K005289':  [0x42],
-    'OKIM5232': [0x43],
-    'ICS2115':  [0x44],
-    'OKIM5205': [0x32],
-}
-
-# Maximum pattern size in Furnace
-PATTERN_SIZE: int = 256
-
-# Define constants
-clipboardString: str = "org.tildearrow.furnace - Pattern Data (103)"
-lineTextTemplate: str = "...........|" * 6
-
+# YM2203 stuff
 psgFrequency = [0, 0, 0]          # indexed by SSG channel 0-2
 psgVolume = [0, 0, 0]
 fnumLow = [0, 0, 0]               # indexed by FM channel 0-2
@@ -95,47 +22,12 @@ fnumHigh = [0, 0, 0]
 fmBlock = [0, 0, 0]
 fnumFull = [0, 0, 0]
 
-NOTE_NAMES = [f"{n}{o}" for o in range(1, 8)
-                  for n in ("C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-")]
-
-def hzToNoteName(hz) -> str:
-    if hz > 0:
-        rawNoteValue = round(12 * (math.log(hz / 440) / math.log(2)))  # semitones relative to A4
-        noteIndex = rawNoteValue + 46  # semitones starting from C-1, so can index into the table
-        noteIndex = max(noteIndex, 1)
-        noteIndex = min(noteIndex, len(NOTE_NAMES))
-        return NOTE_NAMES[noteIndex - 1]
-
-    return "..."  # blank initialized state
-
-
-
 # Functions that get Hz from the bytes
 def ssgHz(period, clock, divider=32):
     return 0 if period < 1 else clock / (divider * period)
 
 def opnHz(fnum, block, clock):
     return fnum * (2 ** block) * (clock / 144) / (2 ** 20)
-
-def vgmOperandCount(command) -> int:
-    # How many bytes follow a command
-    if command in (0x62, 0x63, 0x66) or 0x70 <= command <= 0x7F or 0x80 <= command <= 0x8F:
-        return 0
-    if 0x30 <= command <= 0x3F or command in (0x4F, 0x50, 0x94):
-        return 1
-    if command == 0x61 or 0x40 <= command <= 0x4E or 0x51 <= command <= 0x5F or 0xA0 <= command <= 0xBF:
-        return 2
-    if 0xC0 <= command <= 0xDF:
-        return 3
-    if command in (0x90, 0x91, 0x95) or 0xE0 <= command <= 0xFF:
-        return 4
-    if command == 0x92:
-        return 5
-    if command == 0x93:
-        return 10
-    if command == 0x68:
-        return 11
-    return 0
 
 def parseArguments():
     parser = argparse.ArgumentParser(
@@ -191,15 +83,39 @@ def main():
     extraOffset = int.from_bytes(headerValue[0xBC:0xC0], "little")
     headerEnd = min(dataOffset, 0xBC + extraOffset if extraOffset else dataOffset) # how far it's safe to read clock fields
 
+    # Scan to see what chips are in the VGM file.
     detectedChips = {}
+    lineTextTemplate: str = ""
     for chipOffset, chipName in CHIP_CLOCKS.items():
         if chipOffset + 4 > headerEnd:
             continue
         rawClock = int.from_bytes(headerValue[chipOffset:chipOffset+4], "little")
         isDualChip = bool(rawClock & 0x40000000)
+        # Might use this somewhere idk
         clock = rawClock & 0x3FFFFFFF
         if 1_000_000 <= clock <= 100_000_000:
             detectedChips[chipName] = clock
+
+    # one column per Furnace channel, chips laid out in a stable order
+    channelColumn = {}
+    nextColumn = 0
+    worthContinuing = False
+    for chip in detectedChips.keys():
+
+        furnaceChipInfo = VGM_TO_FURNACE.get(chip)
+        if furnaceChipInfo is None:
+            print(f"{chip} is not supported by Furnace! It will be skipped.")
+            continue  # Furnace has no equivalent; it gets no columns
+        else:
+            worthContinuing = True
+            furnaceEnum, furnaceId, channelCount = furnaceChipInfo
+            for chipChannel in range(channelCount):
+                channelColumn[(chip, chipChannel)] = nextColumn
+                nextColumn += 1
+            lineTextTemplate += channelTextTemplate * channelCount
+
+    if not worthContinuing:
+        raise SystemExit("None of these chips are supported by Furnace!")
 
     CURRENTLY_HANDLED_CHIPS = {"YM2203"}
     unhandled = [c for c in detectedChips if c not in CURRENTLY_HANDLED_CHIPS]
@@ -219,8 +135,8 @@ def main():
     outputFile = open(clipboardPath, "w")
     debugFile = open(debugPath, "w") if debug else open(os.devnull, "w")
 
-    outputFile.write("---------8<----------------------------------------------\n") # idk what the point of this is
-    outputFile.write("[Pattern00]\n")
+    outputFile.write(WEIRD_LINE) # idk what the point of this is
+    outputFile.write(f"{patternHeader(0)}\n")
     outputFile.write(" \n")
 
     outputFile.write(clipboardString+"\n")
@@ -236,7 +152,6 @@ def main():
 
     # TN: the loop will break when inputFile ends
 
-    commandToChip = {item: k for k, v in CHIP_SPECIFIC_COMMANDS.items() for item in v}
 
     samplePosition: int = 0
     rowInPattern: int = 0
@@ -305,7 +220,6 @@ def main():
             # Note that the wait is n, NOT n+1. See also command 0xE0."
             samplePosition += (command & 0x0F)
 
-
         # - updates frameout pulses
         while nextRowSample < samplePosition:
 
@@ -315,11 +229,8 @@ def main():
                 patternIndex += 1
                 rowInPattern = 0
                 # TN: make sure this is correct, original used right$()
-                patternHeader: str = f"[Pattern{(hex(0x100 + patternIndex)[-2:]).upper()}]"
-                outputFile.write(
-                    "---------8<----------------------------------------------\n"
-                )
-                outputFile.write(patternHeader + "\n")
+                outputFile.write(WEIRD_LINE)
+                outputFile.write(patternHeader(patternIndex) + "\n")
                 outputFile.write("" + "\n")
                 outputFile.write(clipboardString + "\n")
                 outputFile.write("0\n")
@@ -338,7 +249,7 @@ def main():
             rowInPattern += 1
 
 
-        relevantChip = commandToChip.get(command)
+        relevantChip = COMMAND_TO_CHIP.get(command)
         if relevantChip in detectedChips:
             relevantClock = detectedChips[relevantChip]
 
@@ -361,7 +272,7 @@ def main():
 
                         hz = ssgHz(psgFrequency[psgChannelIndex], relevantClock)
 
-                        writeCell(12 * (psgChannelIndex + 3),
+                        writeCell(12 * channelColumn[(relevantChip, psgChannelIndex + 3)],
                                   hzToNoteName(hz) + "00")
 
                     # -------------------------------------------------------------------------------
@@ -370,8 +281,8 @@ def main():
                         psgChannelIndex = register - 8
                         psgVolume[psgChannelIndex] = data & 0x0F
 
-                        writeCell(12 * (psgChannelIndex + 3) + 5,
-                                (hex(0x100 + psgVolume[psgChannelIndex])[-2:]).upper())
+                        writeCell(12 * channelColumn[(relevantChip, psgChannelIndex + 3)] + 5,
+                                  (hex(0x100 + psgVolume[psgChannelIndex])[-2:]).upper())
 
                     # -------------------------------------------------------------------------------
                     # - FM frequency: 0xA0-0xA2 are F-Num low, 0xA4-0xA6 are F-Num high + block
@@ -385,7 +296,7 @@ def main():
                             fmBlock[fmChannelIndex] = (fnumHigh[fmChannelIndex] & 0x38) >> 3
                             hz = opnHz(fnumFull[fmChannelIndex], fmBlock[fmChannelIndex], relevantClock)
                             if hz > 0:
-                                writeCell(12 * fmChannelIndex, hzToNoteName(hz) + "00")
+                                writeCell(12 * channelColumn[(relevantChip, fmChannelIndex)], hzToNoteName(hz) + "00")
             # -------------------------------------------------------------------------------
                 case _:
                     pass
