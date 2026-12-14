@@ -1,7 +1,19 @@
-import sys
+# - .vgm to furnace tracker clipboard converter
+# - copyleft nitrofurano, aug'22
+# - python adaptation, vgz support and TN comments by agentnebulator
+# - further adaptation and T2N comments by faces in the clouds (telescopeman)
+# -------------------------------
+
+import argparse
 import os
 import math
 
+try:
+    import gzip
+except ImportError:
+    gzip = None
+
+# big table definitions and stuff
 CHIP_CLOCKS = {
     0x0C: 'PSG',      0x10: 'YM2413',   0x2C: 'YM2612',   0x30: 'YM2151',
     0x38: 'SegaPCM',  0x40: 'RF5C68',   0x44: 'YM2203',   0x48: 'YM2608',
@@ -17,6 +29,7 @@ CHIP_CLOCKS = {
     0xF0: 'OKIM5205', 0xF4: 'OKIM5232', 0xF8: 'BSMT2000', 0xFC: 'ICS2115',
 }
 
+# Commands to ignore if we're not dealing with a specific chip
 CHIP_SPECIFIC_COMMANDS = {
     'PSG':      [0x50, 0x4F, 0x30, 0x3F],
     'YM2413':   [0x51, 0xA1],
@@ -68,198 +81,41 @@ CHIP_SPECIFIC_COMMANDS = {
     'OKIM5205': [0x32],
 }
 
-# currently does ym2203 only
-# TN: vgz support added by AgentNebulator
-try:
-    import gzip
-except ImportError:
-    gzip = None
+# Maximum pattern size in Furnace
+PATTERN_SIZE: int = 256
 
-
-# TN: had to adapt this because i got a log of 0 exception
-def log(n):
-    if n == 0:
-        return 1
-    else:
-        return math.log(n)
-
-
-inputFilename: str = ""
-if len(sys.argv) >= 2:
-    inputFilename = sys.argv[1]
-    # TN: vgz support, ensures gzip is present
-    if not gzip and inputFilename.endswith(".vgz"):
-        raise Exception("Your Python environment does not have gzip. Decompress the .vgz file to .vgm first and try again.")
-else:
-    inputFilename = "song.vgm"
-
-USING_VGZ: bool = gzip and inputFilename.endswith(".vgz")
-
-
+# Define constants
 clipboardString: str = "org.tildearrow.furnace - Pattern Data (103)"
-
-# - .vgm to furnace tracker clipboard converter - YM2203
-# - copyleft nitrofurano, aug'22
-# - python adaptation and TN comments by agentnebulator
-# - further adaptation and T2N comments by faces in the clouds
-# -------------------------------
-# - bugs:
-# - -
-# -------------------------------
-
 lineTextTemplate: str = "...........|" * 6
-lineTextCurrent: str = lineTextTemplate
-instch: str = "0102030404040404"
 
-# TN: +1 is because in sdlBasic dim arr[n]
-# creates an array of n+1 elements for some reason
-# i'm not sure if the extra one is used though?
-# might be a mistake in this program
-psgFrequency = [0 for _ in range(16+1)]
-frqka = [0 for _ in range(16+1)]
-psgVolume = [0 for _ in range(16+1)]
-volka = [0 for _ in range(16+1)]
-wfca = [[0 for _ in range(32+1)] for _ in range(32+1)]
+psgFrequency = [0, 0, 0]          # indexed by SSG channel 0-2
+psgVolume = [0, 0, 0]
+fnumLow = [0, 0, 0]               # indexed by FM channel 0-2
+fnumHigh = [0, 0, 0]
+fmBlock = [0, 0, 0]
+fnumFull = [0, 0, 0]
 
-headerValue = [0 for _ in range(256+1)]
-wfc0 = [0 for _ in range(32+1)]
-wfc1 = [0 for _ in range(32+1)]
-wfc2 = [0 for _ in range(32+1)]
-wfc3 = [0 for _ in range(32+1)]
-wfc4 = [0 for _ in range(32+1)]
+NOTE_NAMES = [f"{n}{o}" for o in range(1, 8)
+                  for n in ("C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-")]
 
-fnuml = [0 for _ in range(16+1)]
-fnumh = [0 for _ in range(16+1)]
-fblk = [0 for _ in range(16+1)]
-fnumw = [0 for _ in range(16+1)]
-ffqv = [0 for _ in range(16+1)]
+def hzToNoteName(hz) -> str:
+    if hz > 0:
+        rawNoteValue = round(12 * (math.log(hz / 440) / math.log(2)))  # semitones relative to A4
+        noteIndex = rawNoteValue + 46  # semitones starting from C-1, so can index into the table
+        noteIndex = max(noteIndex, 1)
+        noteIndex = min(noteIndex, len(NOTE_NAMES))
+        return NOTE_NAMES[noteIndex - 1]
+
+    return "..."  # blank initialized state
 
 
-patternSize: int = 64
-patc: int = 0
-patid: int = 0
-freqq: int = 0
-veof: int = 0
 
-furnaceout: str = inputFilename + "_furnaceclipboard.txt"
-debugout: str = inputFilename + "_furnaceclipboard_debug.txt"
+# Functions that get Hz from the bytes
+def ssgHz(period, clock, divider=32):
+    return 0 if period < 1 else clock / (divider * period)
 
-frameCount: int = 0
-frameRuler: int = 300
-trg: int = 0
-
-frameInterval: int = 735 # T2N: NTSC speed
-
-if len(sys.argv) >= 3:
-    # TN: fixed a bug here to properly support -pal
-    if sys.argv[2] == "1" or sys.argv[2].upper() == "-PAL":
-        frameInterval = 882
-
-debug: int = 0
-if len(sys.argv) >= 4:
-    # TN: fixed a bug here to properly support -debug
-    if sys.argv[3] == "1" or sys.argv[3].upper() == "-DEBUG":
-        debug = 1
-
-
-def noteFrequencyOutput(freqb, opc) -> str:
-    e: str = ""
-    e += "C-1C#1D-1D#1E-1F-1F#1G-1G#1A-1A#1B-1"
-    e += "C-2C#2D-2D#2E-2F-2F#2G-2G#2A-2A#2B-2"
-    e += "C-3C#3D-3D#3E-3F-3F#3G-3G#3A-3A#3B-3"
-    e += "C-4C#4D-4D#4E-4F-4F#4G-4G#4A-4A#4B-4"
-    e += "C-5C#5D-5D#5E-5F-5F#5G-5G#5A-5A#5B-5"
-    e += "C-6C#6D-6D#6E-6F-6F#6G-6G#6A-6A#6B-6"
-    e += "C-7C#7D-7D#7E-7F-7F#7G-7G#7A-7A#7B-7"
-    e += "B-7B-7B-7B-7B-7B-7B-7B-7B-7B-7B-7B-7"
-    e += "B-7B-7B-7B-7B-7B-7B-7B-7B-7B-7B-7B-7..."
-
-    tmq: int = 0
-
-    if opc == 0:
-        tmq = 141 - int((log(freqb * .99) / log(2)) * 12)
-    else:
-        tmq = int((log(freqb) / log(2)) * 12) - 112 - 12
-
-    if tmq < 1:
-        tmq = 1
-
-    # TN: i think it might be a bug that the max is 97
-    # because it makes the whole last row of e inaccessible
-    # should be 109 if that's the case
-    if tmq > 97:
-        tmq = 97
-
-    # TN: weird adaptation here hope it works
-    indexcool: int = (tmq * 3) - 3
-    return e[indexcool:indexcool+3]
-
-
-if USING_VGZ:
-    inputfile = gzip.open(inputFilename, "rb")
-else:
-    inputfile = open(inputFilename, "rb")
-
-for i in range(256):
-    headerValue[i] = int.from_bytes(inputfile.read(1), "little")
-
-inputfile.close()
-
-# fixes weirdness with "wrong information"
-# the header size is dependent on the version of the VGM
-rawDataOffset = int.from_bytes(headerValue[0x34:0x38], "little")
-dataOffset = 0x34 + rawDataOffset if rawDataOffset else 0x40
-headerAmount: int = dataOffset
-
-extraOffset = int.from_bytes(headerValue[0xBC:0xC0], "little")
-limit = min(dataOffset, 0xBC + extraOffset if extraOffset else dataOffset) # how far it's safe to read clock fields
-
-myChips = {}
-for chipOffset, chipName in CHIP_CLOCKS.items():
-    if chipOffset + 4 > limit:
-        continue
-    rawClock = int.from_bytes(headerValue[chipOffset:chipOffset+4], "little")
-    isDualChip = bool(rawClock & 0x40000000)
-    clock = rawClock & 0x3FFFFFFF
-    if 1_000_000 <= clock <= 100_000_000:
-        myChips[chipName] = clock
-
-myChipCommands = []
-for chip in myChips:
-    for command in CHIP_SPECIFIC_COMMANDS[chip]:
-        myChipCommands.append(command)
-
-CURRENTLY_HANDLED_CHIPS = {"YM2203"}
-unhandled = [c for c in myChips if c not in CURRENTLY_HANDLED_CHIPS]
-if unhandled:
-    print("detected but not transcribed:", ", ".join(unhandled))
-
-totalSamples = (
-    headerValue[0x18] + headerValue[0x19] * 256 + headerValue[0x1A] * 65536 + headerValue[0x1B] * 16777216
-)
-
-# TN: variable names are mine for clarity
-if USING_VGZ:
-    inputfile = gzip.open(inputFilename, "rb")
-else:
-    inputfile = open(inputFilename, "rb")
-
-outputfile = open(furnaceout, "w")
-debugfile = open(debugout, "w")
-
-outputfile.write("---------8<----------------------------------------------\n") # idk what the point of this is
-outputfile.write("[Pattern00]\n")
-outputfile.write(" \n")
-
-outputfile.write(clipboardString+"\n")
-outputfile.write("0\n")
-
-# - the amount of header bytes depends on vgm format version
-for eee in range(headerAmount):
-    # - read offset byte first
-    q0 = int.from_bytes(inputfile.read(1), "little")
-
-txou1: str = f"    #({frameCount})"
+def opnHz(fnum, block, clock):
+    return fnum * (2 ** block) * (clock / 144) / (2 ** 20)
 
 def vgmOperandCount(command) -> int:
     # How many bytes follow a command
@@ -281,145 +137,267 @@ def vgmOperandCount(command) -> int:
         return 11
     return 0
 
-def writeCell(index, value):
-    # Add note value to the current row at position "index", and mark "trg" to show that we changed the file
-    global lineTextCurrent, trg
-    preview = lineTextTemplate[:index] + value + lineTextTemplate[index+len(value):]
-    lineTextCurrent = lineTextCurrent[:index] + value + lineTextCurrent[index+len(value):]
-    debugfile.write(preview + "\n")
-    trg = 1
+def parseArguments():
+    parser = argparse.ArgumentParser(
+        description="Convert a VGM or VGZ file into Furnace pattern-clipboard text.")
+    parser.add_argument("input",
+                        help="path to the .vgm or .vgz file")
+    parser.add_argument("-o", "--output",
+                        help="where to write the clipboard (and debug) text "
+                             "(default: the input path with .txt appended)")
+    parser.add_argument("--pal", action="store_true",
+                        help="50 Hz timing, 882 samples per row (default: NTSC 60 Hz, 735)")
+    parser.add_argument("--debug", action="store_true",
+                        help="also write a trace of every chip write and row boundary in a separate file")
+    return parser.parse_args()
 
-# TN: the loop will break when inputfile ends
-while True:
+def main():
+    arguments = parseArguments()
+    inputFilename = arguments.input
 
-    q0bytes: bytes = inputfile.read(1)
-    q0: int = 0
-    if q0bytes == b"":
-        break
-    q0 = int.from_bytes(q0bytes, "little")
-    # debugfile.write(f"{q0}\n")
+    # AgentNebulator added vgz support
+    # This ensures gzip is present
+    if not gzip and inputFilename.endswith(".vgz"):
+        raise SystemExit("Your Python environment does not have gzip. "
+                         "Decompress the .vgz file to .vgm first and try again.")
 
-    if q0 == 0x66:                      # end of stream
-        debugfile.write("--vgm-eof--\n")
-        outputfile.write(" \n")
-        break
+    clipboardPath: str = arguments.output or (inputFilename + ".txt")
+    debugPath: str = os.path.splitext(clipboardPath)[0] + "_debug.txt"
 
-    if q0 == 0x67:           # data block: 0x67 0x66 tt ss ss ss ss (payload)
-        inputfile.read(2)
-        blockSize = int.from_bytes(inputfile.read(4), "little")
-        inputfile.read(blockSize)
-        operands = b""
+    USING_VGZ: bool = (gzip is not None) and inputFilename.endswith(".vgz")
+    SAMPLES_PER_ROW: int = 882 if arguments.pal else 735  # PAL 50 Hz vs NTSC 60 Hz
+    debug: bool = arguments.debug
+
+    if USING_VGZ:
+        assert gzip is not None
+        inputFile = gzip.open(inputFilename)
     else:
-        operands = inputfile.read(vgmOperandCount(q0))
+        inputFile = open(inputFilename, "rb")
 
-    # - delays advance the sample counter
-    if q0 == 0x61:
-        frameCount = frameCount + operands[0] + (operands[1] * 256)
-    elif q0 == 0x62:
-        frameCount = frameCount + 735
-    elif q0 == 0x63:
-        frameCount = frameCount + 882
-    elif 0x70 <= q0 <= 0x7F:
-        frameCount = frameCount + (q0 & 0x0F) + 1
-    elif 0x80 <= q0 <= 0x8F:            # YM2612 DAC write + wait
-        frameCount = frameCount + (q0 & 0x0F)
-    txou1 = f"    #({frameCount})"
+    headerValue = [0 for _ in range(256 + 1)]
+    for i in range(256):
+        headerValue[i] = int.from_bytes(inputFile.read(1), "little")
 
-            
+    inputFile.close()
+    if bytes(headerValue[0:4]) != b"Vgm ":
+        raise SystemExit(f"{inputFilename} is not a VGM file "
+                         f"(it does not start with the magic bytes \"Vgm \").")
 
-    # - updates frameout pulses
-    while frameRuler < frameCount:
+    # the header size is dependent on the version of the VGM
+    rawDataOffset = int.from_bytes(headerValue[0x34:0x38], "little")
+    dataOffset = 0x34 + rawDataOffset if rawDataOffset else 0x40
+    headerSize: int = dataOffset
 
-        # - creates a new pattern
-        if patc > (patternSize - 1):
-            outputfile.write(" \n")
-            patid = patid + 1
-            patc = 0
-            # TN: make sure this is correct, original used right$()
-            txou9: str = f"[Pattern{(hex(0x100 + patid)[-2:]).upper()}]"
-            outputfile.write(
-                "---------8<----------------------------------------------\n"
-            )
-            outputfile.write(txou9 + "\n")
-            outputfile.write("" + "\n")
-            outputfile.write(clipboardString + "\n")
-            outputfile.write("0\n")
+    extraOffset = int.from_bytes(headerValue[0xBC:0xC0], "little")
+    headerEnd = min(dataOffset, 0xBC + extraOffset if extraOffset else dataOffset) # how far it's safe to read clock fields
 
-        # - writes a pattern line in each frame
-        if trg == 0:
-            debugfile.write("--frameout-unchanged--\n")
-            outputfile.write(lineTextTemplate+"\n")
+    detectedChips = {}
+    for chipOffset, chipName in CHIP_CLOCKS.items():
+        if chipOffset + 4 > headerEnd:
+            continue
+        rawClock = int.from_bytes(headerValue[chipOffset:chipOffset+4], "little")
+        isDualChip = bool(rawClock & 0x40000000)
+        clock = rawClock & 0x3FFFFFFF
+        if 1_000_000 <= clock <= 100_000_000:
+            detectedChips[chipName] = clock
+
+    CURRENTLY_HANDLED_CHIPS = {"YM2203"}
+    unhandled = [c for c in detectedChips if c not in CURRENTLY_HANDLED_CHIPS]
+    if unhandled:
+        print("detected but not transcribed:", ", ".join(unhandled))
+
+    totalSamples = (
+        headerValue[0x18] + headerValue[0x19] * 256 + headerValue[0x1A] * 65536 + headerValue[0x1B] * 16777216
+    )
+
+    if USING_VGZ:
+        assert gzip is not None
+        inputFile = gzip.open(inputFilename)
+    else:
+        inputFile = open(inputFilename, "rb")
+
+    outputFile = open(clipboardPath, "w")
+    debugFile = open(debugPath, "w") if debug else open(os.devnull, "w")
+
+    outputFile.write("---------8<----------------------------------------------\n") # idk what the point of this is
+    outputFile.write("[Pattern00]\n")
+    outputFile.write(" \n")
+
+    outputFile.write(clipboardString+"\n")
+    outputFile.write("0\n")
+
+    # - the amount of header bytes depends on vgm format version
+    for _ in range(headerSize):
+        # - read offset byte first
+        #q0 = int.from_bytes(inputFile.read(1), "little")
+        # skip header
+        inputFile.read(1)
+
+
+    # TN: the loop will break when inputFile ends
+
+    commandToChip = {item: k for k, v in CHIP_SPECIFIC_COMMANDS.items() for item in v}
+
+    samplePosition: int = 0
+    rowInPattern: int = 0
+    patternIndex: int = 0
+    nextRowSample: int = 300
+    isRowChanged: bool = False
+    lineTextCurrent: str = lineTextTemplate
+
+    def writeCell(index, value):
+        # Add note value (pitch or volume) to the current row at position "index", and mark "isRowChanged" to show that we changed the file
+        nonlocal lineTextCurrent, isRowChanged
+        preview = lineTextTemplate[:index] + value + lineTextTemplate[index + len(value):]
+        lineTextCurrent = lineTextCurrent[:index] + value + lineTextCurrent[index + len(value):]
+        debugFile.write(preview + "\n")
+        isRowChanged = True
+
+    while True:
+
+        commandBytes: bytes = inputFile.read(1)
+
+        if commandBytes == b"": # If the file ended, we're done.
+            break
+
+        command = int.from_bytes(commandBytes, "little")
+
+        if command == 0x66:
+            # "end of sound data"
+            debugFile.write("--vgm-eof--\n")
+            outputFile.write(" \n")
+            break
+        elif command == 0x67:
+            # data block: 0x67 0x66 tt ss ss ss ss (payload)
+            # Basically we can't handle this rn so skipping sorry
+            inputFile.read(2)
+            blockSize = int.from_bytes(inputFile.read(4), "little")
+            remaining = blockSize
+            while remaining > 0:
+                # Make sure the block size isn't corrupt.
+                chunk = inputFile.read(min(remaining, 1 << 20))
+                if not chunk:
+                    raise SystemExit(f"Corrupt data block: it claims {blockSize:,} bytes "
+                                     f"but the file ends first.")
+                remaining -= len(chunk)
+            operands = b""
         else:
-            debugfile.write("--frameout--\n")
-            outputfile.write(lineTextCurrent+"\n")
-            lineTextCurrent = lineTextTemplate
-            trg = 0
+            operands = inputFile.read(vgmOperandCount(command))
 
-        frameRuler = frameRuler + frameInterval
-        patc = patc + 1
+        # - delays advance the sample counter
+        if command == 0x61:
+            # Two bytes "nn nn"
+            # "Wait n samples, n can range from 0 to 65535 (approx 1.49 seconds).
+            # Longer pauses than this are represented by multiple wait commands.""
+            samplePosition += (operands[0] + (operands[1] * 256))
+        elif command == 0x62:
+            # "wait 735 samples (60th of a second), a shortcut for 0x61 0xdf 0x02"
+            samplePosition += 735
+        elif command == 0x63:
+            # "wait 882 samples (50th of a second), a shortcut for 0x61 0x72 0x03"
+            samplePosition += 882
+        elif 0x70 <= command <= 0x7F:
+            # "0x7n: wait n+1 samples, n can range from 0 to 15."
+            samplePosition += ((command & 0x0F) + 1)
+        elif 0x80 <= command <= 0x8F:
+            # YM2612 DAC write + wait
+            # "YM2612 port 0 address 2A write from the data bank, then wait n samples; n can range from 0 to 15.
+            # Note that the wait is n, NOT n+1. See also command 0xE0."
+            samplePosition += (command & 0x0F)
 
-    # -------------------------------------------------------------------------------
-    # -------------------------------------------------------------------------------
-    # - ym2203
 
-    # - token 0x55 gets registers and values to ym2203 output
-    match q0:
-        case 0x55:
-            register = operands[0]
-            data = operands[1]
+        # - updates frameout pulses
+        while nextRowSample < samplePosition:
 
+            # - creates a new pattern if we're done
+            if rowInPattern > (PATTERN_SIZE - 1):
+                outputFile.write(" \n")
+                patternIndex += 1
+                rowInPattern = 0
+                # TN: make sure this is correct, original used right$()
+                patternHeader: str = f"[Pattern{(hex(0x100 + patternIndex)[-2:]).upper()}]"
+                outputFile.write(
+                    "---------8<----------------------------------------------\n"
+                )
+                outputFile.write(patternHeader + "\n")
+                outputFile.write("" + "\n")
+                outputFile.write(clipboardString + "\n")
+                outputFile.write("0\n")
+
+            # - writes a pattern line in each frame
+            if isRowChanged:
+                debugFile.write("--frameout--\n")
+                outputFile.write(lineTextCurrent+"\n")
+                lineTextCurrent = lineTextTemplate
+                isRowChanged = False
+            else:
+                debugFile.write("--frameout-unchanged--\n")
+                outputFile.write(lineTextTemplate+"\n")
+
+            nextRowSample += SAMPLES_PER_ROW
+            rowInPattern += 1
+
+
+        relevantChip = commandToChip.get(command)
+        if relevantChip in detectedChips:
+            relevantClock = detectedChips[relevantChip]
+
+            match command:
+                case 0x55:
+                    # YM2203
+                    # - token 0x55 gets registers and values to ym2203 output
+                    # YM2203, write value dd to register aa
+                    register = operands[0]
+                    data = operands[1]
+
+                    # -------------------------------------------------------------------------------
+                    # - PSG frequency, channels 3 to 5 (registers 0x00-0x05)
+                    if 0 <= register <= 5:
+                        psgChannelIndex = register >> 1
+                        if register % 2 == 0:                                   # - fine
+                            psgFrequency[psgChannelIndex] = (psgFrequency[psgChannelIndex] & 0xF00) | data
+                        else:                                                   # - coarse
+                            psgFrequency[psgChannelIndex] = ((data * 256) & 0xF00) | (psgFrequency[psgChannelIndex] & 0x0FF)
+
+                        hz = ssgHz(psgFrequency[psgChannelIndex], relevantClock)
+
+                        writeCell(12 * (psgChannelIndex + 3),
+                                  hzToNoteName(hz) + "00")
+
+                    # -------------------------------------------------------------------------------
+                    # - PSG volume, channels 3 to 5 (registers 0x08-0x0A)
+                    elif 8 <= register <= 10:
+                        psgChannelIndex = register - 8
+                        psgVolume[psgChannelIndex] = data & 0x0F
+
+                        writeCell(12 * (psgChannelIndex + 3) + 5,
+                                (hex(0x100 + psgVolume[psgChannelIndex])[-2:]).upper())
+
+                    # -------------------------------------------------------------------------------
+                    # - FM frequency: 0xA0-0xA2 are F-Num low, 0xA4-0xA6 are F-Num high + block
+                    elif register & 0xF8 == 0xA0 and (register & 0x03) <= 2:
+                        fmChannelIndex = register & 0x03
+                        if register & 0x04:
+                            fnumHigh[fmChannelIndex] = data
+                        else:
+                            fnumLow[fmChannelIndex] = data
+                            fnumFull[fmChannelIndex] = fnumLow[fmChannelIndex] + ((fnumHigh[fmChannelIndex] & 0x07) * 256)
+                            fmBlock[fmChannelIndex] = (fnumHigh[fmChannelIndex] & 0x38) >> 3
+                            hz = opnHz(fnumFull[fmChannelIndex], fmBlock[fmChannelIndex], relevantClock)
+                            if hz > 0:
+                                writeCell(12 * fmChannelIndex, hzToNoteName(hz) + "00")
             # -------------------------------------------------------------------------------
-             # - PSG frequency, channels 3 to 5 (registers 0x00-0x05)
-            if 0 <= register <= 5:
-                psgChannelIndex = (register >> 1) + 3
-                if register % 2 == 0:                                   # - fine
-                    psgFrequency[psgChannelIndex] = (psgFrequency[psgChannelIndex] & 0xF00) | data
-                else:                                                   # - coarse
-                    psgFrequency[psgChannelIndex] = ((data * 256) & 0xF00) | (psgFrequency[psgChannelIndex] & 0x0FF)
+                case _:
+                    pass
 
-                writeCell(12 * psgChannelIndex,
-                          noteFrequencyOutput(psgFrequency[psgChannelIndex], 0) + "00")
+    if totalSamples and samplePosition != totalSamples:
+        warning = f"WARNING Frame count mismatch ({samplePosition} frames counted vs. {totalSamples} total samples expected)"
+        print(warning)
+        debugFile.write(f"{warning}\n")
 
-            # -------------------------------------------------------------------------------
-              # - PSG volume, channels 3 to 5 (registers 0x08-0x0A)
-            elif 8 <= register <= 10:
-                psgChannelIndex = (register - 8) + 3
-                psgVolume[psgChannelIndex] = data & 0x0F
+    inputFile.close()
+    outputFile.close()
+    debugFile.close()
 
-                writeCell(12 * psgChannelIndex + 5,
-                          (hex(0x100 + psgVolume[psgChannelIndex])[-2:]).upper())
-
-            # -------------------------------------------------------------------------------
-             # - FM frequency: 0xA0-0xA2 are F-Num low, 0xA4-0xA6 are F-Num high + block
-            elif register & 0xF8 == 0xA0 and (register & 0x03) <= 2:
-                fmChannelIndex = register & 0x03
-                if register & 0x04:
-                    fnumh[fmChannelIndex] = data
-                else:
-                    fnuml[fmChannelIndex] = data
-
-                fnumw[fmChannelIndex] = fnuml[fmChannelIndex] + ((fnumh[fmChannelIndex] & 0x07) * 256)
-                fblk[fmChannelIndex] = (fnumh[fmChannelIndex] & 0x38) >> 3
-                ffqv[fmChannelIndex] = fnumw[fmChannelIndex] * (2 ** fblk[fmChannelIndex])
-
-                writeCell(12 * fmChannelIndex,
-                          noteFrequencyOutput(ffqv[fmChannelIndex], 1) + "00")
-    # -------------------------------------------------------------------------------
-        case 0xBC:
-            pass
-            #print(q0)
-    # -------------------------------------------------------------------------------
-        case _:
-            pass
-            #print(q0)
-
-
-inputfile.close()
-outputfile.close()
-debugfile.close()
-
-# TN: no way it just removes the debug file
-# at the very end if you have debug disabled
-# LOL
-if debug == 0:
-    os.remove(debugout)
+if __name__ == "__main__":
+    main()
