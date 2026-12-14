@@ -142,3 +142,5 @@ def vgmOperandCount(command) -> int:
     if command == 0x68:
         return 11
     return 0
+
+

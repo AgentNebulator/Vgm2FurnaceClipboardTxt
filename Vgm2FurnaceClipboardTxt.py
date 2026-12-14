@@ -22,12 +22,23 @@ fnumHigh = [0, 0, 0]
 fmBlock = [0, 0, 0]
 fnumFull = [0, 0, 0]
 
+# Pokey stuff
+pokeyFrequency = [0, 0, 0, 0]   # AUDF, indexed by Pokey channel 0-3
+pokeyControl = [0, 0, 0, 0]     # AUDC: distortion, volume-only flag, volume
+pokeyAudctl: int = 0            # clock select and channel-joining flags
+
+CURRENTLY_HANDLED_CHIPS = {"YM2203", "Pokey"}
+
 # Functions that get Hz from the bytes
 def ssgHz(period, clock, divider=32):
     return 0 if period < 1 else clock / (divider * period)
 
 def opnHz(fnum, block, clock):
     return fnum * (2 ** block) * (clock / 144) / (2 ** 20)
+
+def pokeyHz(audioFrequency, clock, divider=28, offset=1):
+    """Base 64 kHz mode. AUDCTL can change the divider (15 kHz) or the offset."""
+    return (clock / divider) / (2 * (audioFrequency + offset))
 
 def parseArguments():
     parser = argparse.ArgumentParser(
@@ -41,11 +52,14 @@ def parseArguments():
                         help="50 Hz timing, 882 samples per row (default: NTSC 60 Hz, 735)")
     parser.add_argument("--debug", action="store_true",
                         help="also write a trace of every chip write and row boundary in a separate file")
+    parser.add_argument("--samples-per-row",
+                        help="Samples to do per row. If a song has crazy arpeggios you may want it to be smaller (default 882 or 735 with pal)")
     return parser.parse_args()
 
 def main():
     arguments = parseArguments()
     inputFilename = arguments.input
+
 
     # AgentNebulator added vgz support
     # This ensures gzip is present
@@ -57,11 +71,15 @@ def main():
     debugPath: str = os.path.splitext(clipboardPath)[0] + "_debug.txt"
 
     USING_VGZ: bool = (gzip is not None) and inputFilename.endswith(".vgz")
-    SAMPLES_PER_ROW: int = 882 if arguments.pal else 735  # PAL 50 Hz vs NTSC 60 Hz
+
+    if arguments.samples_per_row is not None:
+        SAMPLES_PER_ROW = arguments.samples_per_row
+    else:
+        SAMPLES_PER_ROW: int = 882 if arguments.pal else 735  # PAL 50 Hz vs NTSC 60 Hz
+
     debug: bool = arguments.debug
 
     if USING_VGZ:
-        assert gzip is not None
         inputFile = gzip.open(inputFilename)
     else:
         inputFile = open(inputFilename, "rb")
@@ -117,7 +135,6 @@ def main():
     if not worthContinuing:
         raise SystemExit("None of these chips are supported by Furnace!")
 
-    CURRENTLY_HANDLED_CHIPS = {"YM2203"}
     unhandled = [c for c in detectedChips if c not in CURRENTLY_HANDLED_CHIPS]
     if unhandled:
         print("detected but not transcribed:", ", ".join(unhandled))
@@ -127,7 +144,6 @@ def main():
     )
 
     if USING_VGZ:
-        assert gzip is not None
         inputFile = gzip.open(inputFilename)
     else:
         inputFile = open(inputFilename, "rb")
@@ -156,17 +172,38 @@ def main():
     samplePosition: int = 0
     rowInPattern: int = 0
     patternIndex: int = 0
-    nextRowSample: int = 300
+    nextRowSample: int = 0 # This was 300 in the original Nitrofurano code, idk why
     isRowChanged: bool = False
     lineTextCurrent: str = lineTextTemplate
 
+    rowNotes = {} # notes already written in a current row
+    droppedNotes = 0 # notes collided
+
     def writeCell(index, value):
         # Add note value (pitch or volume) to the current row at position "index", and mark "isRowChanged" to show that we changed the file
-        nonlocal lineTextCurrent, isRowChanged
+        nonlocal lineTextCurrent, isRowChanged, droppedNotes
+        column, field = divmod(index, 12)
+        if field == 0:
+            if rowNotes.get(column, value) != value:
+                droppedNotes += 1  # overwriting a different note oops
+            rowNotes[column] = value
+
         preview = lineTextTemplate[:index] + value + lineTextTemplate[index + len(value):]
         lineTextCurrent = lineTextCurrent[:index] + value + lineTextCurrent[index + len(value):]
         debugFile.write(preview + "\n")
         isRowChanged = True
+
+    def emitPokeyNote(myPokeyChannel, myClock):
+        """Pokey needs BOTH AUDF and AUDC before a pitch means anything, and songs
+        write them in either order, so this is called on every write to either."""
+        control = pokeyControl[myPokeyChannel]
+        if (control & 0xA0) != 0xA0:
+            return                          # noise not pitch
+        if control & 0x10:
+            return                          # just volume level (?)
+        phz = pokeyHz(pokeyFrequency[myPokeyChannel], myClock)
+        if phz > 0:
+            writeCell(12 * channelColumn[("Pokey", myPokeyChannel)], hzToNoteName(phz) + "00")
 
     while True:
 
@@ -245,6 +282,7 @@ def main():
                 debugFile.write("--frameout-unchanged--\n")
                 outputFile.write(lineTextTemplate+"\n")
 
+            rowNotes.clear()
             nextRowSample += SAMPLES_PER_ROW
             rowInPattern += 1
 
@@ -297,6 +335,26 @@ def main():
                             hz = opnHz(fnumFull[fmChannelIndex], fmBlock[fmChannelIndex], relevantClock)
                             if hz > 0:
                                 writeCell(12 * channelColumn[(relevantChip, fmChannelIndex)], hzToNoteName(hz) + "00")
+                case 0xBB:
+                    register = operands[0]
+                    data = operands[1]
+
+                    # - AUDF, one register per channel (0x00, 0x02, 0x04, 0x06)
+                    if register in (0x00, 0x02, 0x04, 0x06):
+                        pokeyChannel = register >> 1
+                        pokeyFrequency[pokeyChannel] = data
+                        emitPokeyNote(pokeyChannel, relevantClock)
+                    # - AUDC, one register per channel (0x01, 0x03, 0x05, 0x07)
+                    elif register in (0x01, 0x03, 0x05, 0x07):
+                        pokeyChannel = register >> 1
+                        pokeyControl[pokeyChannel] = data
+                        emitPokeyNote(pokeyChannel, relevantClock)
+                        writeCell(12 * channelColumn[("Pokey", pokeyChannel)] + 5,
+                                  (hex(0x100 + (data & 0x0F))[-2:]).upper())
+                    # - AUDCTL: clock select, 1.79 MHz channels, 16-bit channel pairs
+                    elif register == 0x08:
+                        pokeyAudctl = data
+
             # -------------------------------------------------------------------------------
                 case _:
                     pass
@@ -305,6 +363,10 @@ def main():
         warning = f"WARNING Frame count mismatch ({samplePosition} frames counted vs. {totalSamples} total samples expected)"
         print(warning)
         debugFile.write(f"{warning}\n")
+
+    if droppedNotes:
+        print(f"{droppedNotes} notes collided and weren't included in the transcription."
+              f"Try a smaller --samples-per-row.")
 
     inputFile.close()
     outputFile.close()
