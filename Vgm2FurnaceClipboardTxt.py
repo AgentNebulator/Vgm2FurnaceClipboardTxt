@@ -57,9 +57,9 @@ def parseArguments():
     return parser.parse_args()
 
 def main():
+    global pokeyAudctl
     arguments = parseArguments()
     inputFilename = arguments.input
-
 
     # AgentNebulator added vgz support
     # This ensures gzip is present
@@ -80,6 +80,7 @@ def main():
     debug: bool = arguments.debug
 
     if USING_VGZ:
+        assert gzip is not None
         inputFile = gzip.open(inputFilename)
     else:
         inputFile = open(inputFilename, "rb")
@@ -144,6 +145,7 @@ def main():
     )
 
     if USING_VGZ:
+        assert gzip is not None
         inputFile = gzip.open(inputFilename)
     else:
         inputFile = open(inputFilename, "rb")
@@ -167,8 +169,6 @@ def main():
 
 
     # TN: the loop will break when inputFile ends
-
-
     samplePosition: int = 0
     rowInPattern: int = 0
     patternIndex: int = 0
@@ -193,7 +193,7 @@ def main():
         debugFile.write(preview + "\n")
         isRowChanged = True
 
-    def emitPokeyNote(myPokeyChannel, myClock):
+    def emitPokeyNote(myPokeyChannel: int, myClock):
         """Pokey needs BOTH AUDF and AUDC before a pitch means anything, and songs
         write them in either order, so this is called on every write to either."""
         control = pokeyControl[myPokeyChannel]
@@ -354,6 +354,7 @@ def main():
                     # - AUDCTL: clock select, 1.79 MHz channels, 16-bit channel pairs
                     elif register == 0x08:
                         pokeyAudctl = data
+                        # Doesn't actually do anything yet.
 
             # -------------------------------------------------------------------------------
                 case _:
