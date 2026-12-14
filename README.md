@@ -6,6 +6,8 @@
 
 Using THIS documentation as a base https://vgmrips.net/wiki/VGM_Specification
 
-currently does ym2203 only
+currently does ym2203 and pokey only
+
+and the instruments dont import at all
 
 AI disclosure: I used Claude for debugging help and deciphering the weird variable names.
