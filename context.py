@@ -104,15 +104,18 @@ class ContextManager():
             case "volume":
                 index += 5
             case "effect":
+                # TODO: what about multiple effects?
                 index += 7
             case _:
                 raise SystemExit(f"Invalid Furnace cell: {cell}")
 
         column, field = divmod(index, 12)
         if field == 0:
-            if self.rowNotes.get(column, value) != value:
+            oldValue = self.rowNotes.get(column, value)
+            if oldValue != value:
                 self.droppedNotes += 1  # overwriting a different note
-                # TODO: would be nice to output to the debug file specifically what clashes happened
+                self.debug.write(f"WARNING: Overwrote {oldValue} with {value}!\n")
+                # TODO: would be nice to output the location of the overwriting
             self.rowNotes[column] = value
 
         preview = self.lineTemplate[:index] + value + \
