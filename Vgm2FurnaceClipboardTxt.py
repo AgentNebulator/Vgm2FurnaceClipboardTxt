@@ -186,6 +186,7 @@ def main():
         if field == 0:
             if rowNotes.get(column, value) != value:
                 droppedNotes += 1  # overwriting a different note
+                # TODO: would be nice to output to the debug file specifically what clashes happened
             rowNotes[column] = value
 
         preview = lineTextTemplate[:index] + value + lineTextTemplate[index + len(value):]
