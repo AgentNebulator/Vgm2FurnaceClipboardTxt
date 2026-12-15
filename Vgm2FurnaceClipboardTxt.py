@@ -15,9 +15,9 @@ except ImportError:
     gzip = None
 
 # YM2203 stuff
-psgFrequency = [0, 0, 0]          # indexed by SSG channel 0-2
+psgFrequency = [0, 0, 0]        # indexed by SSG channel 0-2
 psgVolume = [0, 0, 0]
-fnumLow = [0, 0, 0]               # indexed by FM channel 0-2
+fnumLow = [0, 0, 0]             # indexed by FM channel 0-2
 fnumHigh = [0, 0, 0]
 fmBlock = [0, 0, 0]
 fnumFull = [0, 0, 0]
@@ -104,6 +104,8 @@ def main():
 
     # Scan to see what chips are in the VGM file.
     detectedChips = {}
+    dualChips = []
+
     lineTextTemplate: str = ""
     for chipOffset, chipName in CHIP_CLOCKS.items():
         if chipOffset + 4 > headerEnd:
@@ -114,11 +116,16 @@ def main():
         clock = rawClock & 0x3FFFFFFF
         if 1_000_000 <= clock <= 100_000_000:
             detectedChips[chipName] = clock
+            if isDualChip:
+                dualChips.append(chipName)
 
+    for chip in dualChips:
+        print(f"WARNING {chip} is a dual-chip. \n"
+              f"Dual chips aren't supported yet, so only the first chip will be transcribed!")
     # one column per Furnace channel, chips laid out in a stable order
-    channelColumn = {}
-    nextColumn = 0
-    worthContinuing = False
+    channelColumn: dict[tuple[str, int], int] = {}
+    nextColumn: int = 0
+    worthContinuing: bool = False
     for chip in detectedChips.keys():
 
         furnaceChipInfo = VGM_TO_FURNACE.get(chip)
@@ -167,25 +174,24 @@ def main():
         # skip header
         inputFile.read(1)
 
-
     # TN: the loop will break when inputFile ends
     samplePosition: int = 0
     rowInPattern: int = 0
     patternIndex: int = 0
     nextRowSample: int = 0 # This was 300 in the original Nitrofurano code, idk why
-    isRowChanged: bool = False
+    isRowChanged = False
     lineTextCurrent: str = lineTextTemplate
 
     rowNotes = {} # notes already written in a current row
-    droppedNotes = 0 # notes collided
+    droppedNotes: int = 0 # notes collided
 
-    def writeCell(index, value):
+    def writeCell(index: int, value: str):
         # Add note value (pitch or volume) to the current row at position "index", and mark "isRowChanged" to show that we changed the file
         nonlocal lineTextCurrent, isRowChanged, droppedNotes
         column, field = divmod(index, 12)
         if field == 0:
             if rowNotes.get(column, value) != value:
-                droppedNotes += 1  # overwriting a different note oops
+                droppedNotes += 1  # overwriting a different note
             rowNotes[column] = value
 
         preview = lineTextTemplate[:index] + value + lineTextTemplate[index + len(value):]
@@ -193,7 +199,7 @@ def main():
         debugFile.write(preview + "\n")
         isRowChanged = True
 
-    def emitPokeyNote(myPokeyChannel: int, myClock):
+    def emitPokeyNote(myPokeyChannel: int, myClock: int):
         """Pokey needs BOTH AUDF and AUDC before a pitch means anything, and songs
         write them in either order, so this is called on every write to either."""
         control = pokeyControl[myPokeyChannel]
