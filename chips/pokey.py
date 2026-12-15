@@ -9,7 +9,7 @@ def pokeyHz(audioFrequency, clock, divider=28, offset=1):
 
 class Pokey():
     def __init__(self, clockSpeed: int, dualChip: bool):
-        self.NAME = "YM2203"
+        self.NAME = "Pokey"
         self.CLOCK_SPEED: int = clockSpeed
         self.DUAL: bool = dualChip
 
@@ -48,18 +48,22 @@ class Pokey():
         # AUDCTL: clock select, 1.79 MHz channels, 16-bit channel pairs
         elif register == 0x08:
             self.audctl = data
-            # Doesn't actually do anything yet.
+            ctx.writeCell(
+                ("Pokey", 0),
+            "effect",
+            f"11{data:02x}")
 
     def emit_note(self, channel: int, ctx: ContextManager):
         """Pokey needs BOTH AUDF and AUDC before a pitch means anything, and songs
         write them in either order, so this is called on every write to either."""
         control = self.control[channel]
         if (control & 0xA0) != 0xA0:
+            ctx.debug.write(f"Pokey noise not currently supported, skipped note!\n")
             return                          # noise not pitch
         if control & 0x10:
             return                          # just volume level (?)
         phz = pokeyHz(self.freqs[channel], self.CLOCK_SPEED)
         if phz > 0:
-            ctx.writeCell(
-                ("Pokey", channel), "note", hzToNoteName(phz)+"00"
-            )
+            noteName, detune = hzToNoteName(phz)
+            ctx.writeCell((self.NAME, channel), "note", noteName+"00")
+            ctx.writeCell((self.NAME, channel), "effect", f"E5{detune:02X}")

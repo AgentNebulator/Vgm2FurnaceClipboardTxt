@@ -35,9 +35,15 @@ def main():
     if arguments.samples_per_row is not None:
         SAMPLES_PER_ROW = arguments.samples_per_row  # Custom samples per row
     elif arguments.pal:
-        SAMPLES_PER_ROW = 735  # PAL 50 Hz
+        SAMPLES_PER_ROW = 882  # PAL 50 Hz
     else:
-        SAMPLES_PER_ROW = 882  # NTSC 60 Hz
+        SAMPLES_PER_ROW = 735  # NTSC 60 Hz
+
+    if SAMPLES_PER_ROW <= 0:
+        raise SystemExit(
+            f"Samples per row must be a positive number!"
+            f" (input was {SAMPLES_PER_ROW}) "
+        )
 
     debug: bool = arguments.debug
 
@@ -150,7 +156,8 @@ def main():
 
     if context.droppedNotes:
         print(f"{context.droppedNotes} notes collided and weren't included in the transcription. "
-              f"Try a smaller --samples-per-row.")
+              f"If this is noticeable in playback, try a smaller --samples-per-row.")
+        # This includes detune so idk
 
     context.close()
 
