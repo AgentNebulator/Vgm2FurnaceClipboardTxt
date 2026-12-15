@@ -35,9 +35,9 @@ def main():
     if arguments.samples_per_row is not None:
         SAMPLES_PER_ROW = arguments.samples_per_row  # Custom samples per row
     elif arguments.pal:
-        SAMPLES_PER_ROW = 735  # PAL 50 Hz
+        SAMPLES_PER_ROW = 882  # PAL 50 Hz
     else:
-        SAMPLES_PER_ROW = 882  # NTSC 60 Hz
+        SAMPLES_PER_ROW = 735  # NTSC 60 Hz
 
     if SAMPLES_PER_ROW <= 0:
         raise SystemExit(
