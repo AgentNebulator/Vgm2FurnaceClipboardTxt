@@ -5,8 +5,12 @@ import math
 # Maximum pattern size in Furnace
 PATTERN_SIZE: int = 256
 
+INTERNAL_FORMAT_VERSION = 103
+# Should probably be updated to a current version
+# but should check to make sure nothing gets broken by that
+
 # Define constants
-clipboardString: str = "org.tildearrow.furnace - Pattern Data (103)"
+clipboardString: str = f"org.tildearrow.furnace - Pattern Data ({INTERNAL_FORMAT_VERSION})"
 channelTextTemplate: str = "...........|"
 
 # Furnace note names
