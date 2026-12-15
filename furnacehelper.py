@@ -6,7 +6,7 @@ import math
 PATTERN_SIZE: int = 256
 
 INTERNAL_FORMAT_VERSION = 103
-# Should probably be updated to a current version
+# TODO: should probably be updated to a current version
 # but should check to make sure nothing gets broken by that
 
 # Define constants
