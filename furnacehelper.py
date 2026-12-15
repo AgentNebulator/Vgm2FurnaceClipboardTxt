@@ -1,5 +1,7 @@
 import math
 
+# Documentation: https://github.com/tildearrow/furnace/blob/640c70db8f2b64b90b630b142c2ecc52aaa9f8ea/papers/clipboard-format.md?plain=1#L4
+
 # Maximum pattern size in Furnace
 PATTERN_SIZE: int = 256
 
@@ -10,9 +12,6 @@ channelTextTemplate: str = "...........|"
 # Furnace note names
 NOTE_NAMES = [f"{n}{o}" for o in range(0, 10)
               for n in ("C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-")]
-
-# I don't know what this does... should presumably be removed.
-WEIRD_LINE = "---------8<----------------------------------------------\n"
 
 def hzToNoteName(hz) -> str:
     if hz > 0:

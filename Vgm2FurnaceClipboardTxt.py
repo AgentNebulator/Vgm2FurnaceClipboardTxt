@@ -7,7 +7,7 @@
 import argparse
 import os
 from vgmtables import CHIP_CLOCKS, COMMAND_TO_CHIP, VGM_TO_FURNACE, vgmOperandCount
-from furnacehelper import channelTextTemplate, clipboardString, PATTERN_SIZE, hzToNoteName, patternHeader, WEIRD_LINE
+from furnacehelper import channelTextTemplate, clipboardString, PATTERN_SIZE, hzToNoteName, patternHeader
 
 try:
     import gzip
@@ -160,7 +160,6 @@ def main():
     outputFile = open(clipboardPath, "w")
     debugFile = open(debugPath, "w") if debug else open(os.devnull, "w")
 
-    outputFile.write(WEIRD_LINE) # idk what the point of this is
     outputFile.write(f"{patternHeader(0)}\n")
     outputFile.write(" \n")
 
@@ -272,7 +271,6 @@ def main():
                 patternIndex += 1
                 rowInPattern = 0
                 # TN: make sure this is correct, original used right$()
-                outputFile.write(WEIRD_LINE)
                 outputFile.write(patternHeader(patternIndex) + "\n")
                 outputFile.write("" + "\n")
                 outputFile.write(clipboardString + "\n")
