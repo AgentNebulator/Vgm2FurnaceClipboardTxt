@@ -111,11 +111,11 @@ def main():
         if chipOffset + 4 > headerEnd:
             continue
         rawClock = int.from_bytes(headerValue[chipOffset:chipOffset+4], "little")
-        isDualChip = bool(rawClock & 0x40000000)
         # Might use this somewhere idk
         clock = rawClock & 0x3FFFFFFF
         if 1_000_000 <= clock <= 100_000_000:
             detectedChips[chipName] = clock
+            isDualChip = bool(rawClock & 0x40000000)
             if isDualChip:
                 dualChips.append(chipName)
 
@@ -166,12 +166,7 @@ def main():
     outputFile.write(clipboardString+"\n")
     outputFile.write("0\n")
 
-    # - the amount of header bytes depends on vgm format version
-    for _ in range(headerSize):
-        # - read offset byte first
-        #q0 = int.from_bytes(inputFile.read(1), "little")
-        # skip header
-        inputFile.read(1)
+    inputFile.read(headerSize)  # skip over the header
 
     # TN: the loop will break when inputFile ends
     samplePosition: int = 0
@@ -240,6 +235,7 @@ def main():
             operands = b""
         else:
             operands = inputFile.read(vgmOperandCount(command))
+            # Skip the command
 
         # - delays advance the sample counter
         if command == 0x61:
