@@ -29,23 +29,23 @@ class Pokey():
         ctx.debug.write(f"Pokey write: reg {register:#02x},"
                         f"data {data:08b}\n")
 
-        # - AUDF, one register per channel (0x00, 0x02, 0x04, 0x06)
+        # AUDF, one register per channel (0x00, 0x02, 0x04, 0x06)
         if register in (0x00, 0x02, 0x04, 0x06):
             channel = register >> 1
             self.freqs[channel] = data
-            self.emit_note(channel, self.CLOCK_SPEED)
-        # - AUDC, one register per channel (0x01, 0x03, 0x05, 0x07)
+            self.emit_note(channel, ctx)
+        # AUDC, one register per channel (0x01, 0x03, 0x05, 0x07)
         elif register in (0x01, 0x03, 0x05, 0x07):
-            pokeyChannel = register >> 1
-            self.control[pokeyChannel] = data
-            self.emitPokeyNote(pokeyChannel, self.CLOCK_SPEED)
+            channel = register >> 1
+            self.control[channel] = data
+            self.emit_note(channel, ctx)
             ctx.writeCell(
-                ("Pokey", pokeyChannel),
+                ("Pokey", channel),
                 "volume",
                 (hex(0x100 + (data & 0x0F))[-2:]).upper()
             )
 
-        # - AUDCTL: clock select, 1.79 MHz channels, 16-bit channel pairs
+        # AUDCTL: clock select, 1.79 MHz channels, 16-bit channel pairs
         elif register == 0x08:
             self.audctl = data
             # Doesn't actually do anything yet.
