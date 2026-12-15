@@ -9,7 +9,7 @@ def pokeyHz(audioFrequency, clock, divider=28, offset=1):
 
 class Pokey():
     def __init__(self, clockSpeed: int, dualChip: bool):
-        self.NAME = "YM2203"
+        self.NAME = "Pokey"
         self.CLOCK_SPEED: int = clockSpeed
         self.DUAL: bool = dualChip
 
@@ -48,7 +48,10 @@ class Pokey():
         # AUDCTL: clock select, 1.79 MHz channels, 16-bit channel pairs
         elif register == 0x08:
             self.audctl = data
-            # Doesn't actually do anything yet.
+            ctx.writeCell(
+                ("Pokey", 0),
+            "effect",
+            f"11{data:02x}")
 
     def emit_note(self, channel: int, ctx: ContextManager):
         """Pokey needs BOTH AUDF and AUDC before a pitch means anything, and songs
