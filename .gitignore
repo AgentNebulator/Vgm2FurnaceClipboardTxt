@@ -5,3 +5,4 @@
 /.testfiles
 /.slop
 .gitignore
+**/__pycache__/**
