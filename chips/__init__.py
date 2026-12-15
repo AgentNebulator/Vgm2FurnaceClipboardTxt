@@ -1,3 +1,4 @@
-__all__ = ["ym2203"]
+__all__ = ["pokey", "ym2203"]
 
 from . import ym2203
+from . import pokey

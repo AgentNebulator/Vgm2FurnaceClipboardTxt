@@ -56,10 +56,10 @@ class YM2203():
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         register = operands[0]
-        write = operands[1]
+        data = operands[1]
 
         ctx.debug.write(f"YM2203 write: reg {register:#02x},"
-                        f"data {write:08b}\n")
+                        f"data {data:08b}\n")
 
         dual = cmd == 0xA5
 
@@ -73,11 +73,11 @@ class YM2203():
         match register:
             # frequencies, psg channels
             case _ if 0x00 <= register <= 0x05:
-                self.set_ssg_freq(register, write, dual, ctx)
+                self.set_ssg_freq(register, data, dual, ctx)
 
             # volume, psg channels
             case _ if 0x08 <= register <= 0x0A:
-                self.set_ssg_vol(register, write, dual, ctx)
+                self.set_ssg_vol(register, data, dual, ctx)
 
             # mode set & timer control
             case 0x27:
@@ -89,48 +89,48 @@ class YM2203():
 
             # fm channel instrument parameters
             case _ if (0x30 <= register <= 0x9F) or (0xB0 <= register <= 0xB2):
-                self.set_fm_instrument_param(register, write, dual, ctx)
+                self.set_fm_instrument_param(register, data, dual, ctx)
 
             # frequencies, fm channels
             case _ if 0xA0 <= register <= 0xA6:
                 if not self.shown_instruments:
                     self.print_fm_instruments(ctx)
-                self.set_fm_freq(register, write, dual, ctx)
+                self.set_fm_freq(register, data, dual, ctx)
 
             case _:
                 ctx.debug.write("Unsupported register write!\n")
 
-    def set_ssg_freq(self, reg: int, write: int, dual: bool, ctx: ContextManager):
+    def set_ssg_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = int(reg >> 1) + 3 + (dual*6)
         if reg % 2 == 0:
             self.psg_freqs[ch] = (
                 (self.psg_freqs[ch] & 0xF00) | (
-                    write & 0x0FF)       # - fine
+                    data & 0x0FF)       # - fine
             )
         else:
             self.psg_freqs[ch] = (
                 # - coarse
-                ((write << 8) & 0xF00) | (self.psg_freqs[ch] & 0x0FF)
+                ((data << 8) & 0xF00) | (self.psg_freqs[ch] & 0x0FF)
             )
 
         hz = ssgHz(self.psg_freqs[ch], self.CLOCK_SPEED)
         ctx.writeCell((self.NAME, ch), "note", hzToNoteName(hz) + "04")
 
-    def set_ssg_vol(self, reg: int, write: int, dual: bool, ctx: ContextManager):
+    def set_ssg_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = (reg >> 3) + 3 + (dual*6)
-        self.psg_vols[ch] = write & 0b00001111
+        self.psg_vols[ch] = data & 0b00001111
 
         # still gotta make sure this is right
         value = (hex(0x100 + self.psg_vols[ch])[-2:]).upper()
         ctx.writeCell((self.NAME, ch), "volume", value)
 
-    def set_fm_freq(self, reg: int, write: int, dual: bool, ctx: ContextManager):
+    def set_fm_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = (reg & 0b00000011) + (dual*6)
 
         if reg & 0b11111100 == 0b10100000:
-            self.fm_num_low[ch] = write
+            self.fm_num_low[ch] = data
         else:
-            self.fm_num_high[ch] = write
+            self.fm_num_high[ch] = data
 
         self.fm_w[ch] = self.fm_num_low[ch] + \
             ((self.fm_num_high[ch] & 0b00000111) << 8)
@@ -143,7 +143,7 @@ class YM2203():
         hz = fmHz(self.fm_freqs[ch], self.fm_block[ch], self.CLOCK_SPEED)
         ctx.writeCell((self.NAME, ch), "note", hzToNoteName(hz) + instrument)
 
-    def set_fm_instrument_param(self, reg: int, write: int, dual: bool, ctx: ContextManager):
+    def set_fm_instrument_param(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = reg & 0b00000011
         op = self.OPERATORS[(reg & 0b00001100) >> 2]
         param = (reg & 0xF0) >> 4
@@ -153,55 +153,55 @@ class YM2203():
 
         match param:
             case 0x3:  # detune and multiplier
-                detune = (write & 0b01110000) >> 4
-                multiple = (write & 0b00001111)
+                detune = (data & 0b01110000) >> 4
+                multiple = (data & 0b00001111)
                 self.fmi_detune[ch][op] = detune
                 self.fmi_multiple[ch][op] = multiple
 
                 ctx.debug.write(f"{detune=}, {multiple=}\n")
 
             case 0x4:  # total level
-                total_level = (write & 0b01111111)
+                total_level = (data & 0b01111111)
                 self.fmi_total_level[ch][op] = total_level
 
                 ctx.debug.write(f"{total_level=}\n")
             case 0x5:  # key scale and attack
-                key_scale = (write & 0b11000000) >> 6
-                attack = write & 0b00011111
+                key_scale = (data & 0b11000000) >> 6
+                attack = data & 0b00011111
 
                 self.fmi_key_scale[ch][op] = key_scale
                 self.fmi_attack[ch][op] = attack
 
                 ctx.debug.write(f"{key_scale=}, {attack=}\n")
             case 0x6:
-                decay = write & 0b00011111
+                decay = data & 0b00011111
 
                 self.fmi_decay[ch][op] = decay
 
                 ctx.debug.write(f"{decay=}\n")
             case 0x7:
-                sustain = write & 0b00011111
+                sustain = data & 0b00011111
 
                 self.fmi_sustain[ch][op] = sustain
 
                 ctx.debug.write(f"{sustain=}\n")
             case 0x8:
-                sus_level = (write & 0b11110000) >> 4
-                release = write & 0b00001111
+                sus_level = (data & 0b11110000) >> 4
+                release = data & 0b00001111
 
                 self.fmi_sustain_level[ch][op] = sus_level
                 self.fmi_release[ch][op] = release
 
                 ctx.debug.write(f"{sus_level=}, {release=}\n")
             case 0x9:
-                ssg_envelope = write & 0b00001111
+                ssg_envelope = data & 0b00001111
 
                 self.fmi_ssg_envelope[ch][op] = ssg_envelope
 
                 ctx.debug.write(f"{ssg_envelope=}\n")
             case 0xA:
-                feedback = (write & 0b001111000) >> 3
-                algorithm = write & 0b00000111
+                feedback = (data & 0b001111000) >> 3
+                algorithm = data & 0b00000111
 
                 self.fmi_feedback[ch] = feedback
                 self.fmi_algorithm[ch] = algorithm

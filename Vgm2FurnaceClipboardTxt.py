@@ -8,29 +8,7 @@ import os
 
 from vgmtables import COMMAND_TO_CHIP, vgmOperandCount
 from context import ContextManager
-from furnacehelper import PATTERN_SIZE, hzToNoteName
-
-
-# YM2203 stuff
-psgFrequency = [0, 0, 0]        # indexed by SSG channel 0-2
-psgVolume = [0, 0, 0]
-fnumLow = [0, 0, 0]             # indexed by FM channel 0-2
-fnumHigh = [0, 0, 0]
-fmBlock = [0, 0, 0]
-fnumFull = [0, 0, 0]
-
-# Pokey stuff
-pokeyFrequency = [0, 0, 0, 0]   # AUDF, indexed by Pokey channel 0-3
-pokeyControl = [0, 0, 0, 0]     # AUDC: distortion, volume-only flag, volume
-pokeyAudctl: int = 0            # clock select and channel-joining flags
-
-
-# Functions that get Hz from the bytes
-
-
-def pokeyHz(audioFrequency, clock, divider=28, offset=1):
-    """Base 64 kHz mode. AUDCTL can change the divider (15 kHz) or the offset."""
-    return (clock / divider) / (2 * (audioFrequency + offset))
+from furnacehelper import PATTERN_SIZE
 
 
 def parseArguments():
@@ -81,20 +59,6 @@ def main():
     rowInPattern: int = 0
     patternIndex: int = 0
     nextRowSample: int = 0  # This was 300 in the original code, idk why
-
-    def emitPokeyNote(myPokeyChannel: int, myClock: int):
-        """Pokey needs BOTH AUDF and AUDC before a pitch means anything, and songs
-        write them in either order, so this is called on every write to either."""
-        control = pokeyControl[myPokeyChannel]
-        if (control & 0xA0) != 0xA0:
-            return                          # noise not pitch
-        if control & 0x10:
-            return                          # just volume level (?)
-        phz = pokeyHz(pokeyFrequency[myPokeyChannel], myClock)
-        if phz > 0:
-            context.writeCell(
-                ("Pokey", myPokeyChannel), "note", hzToNoteName(phz)+"00"
-            )
 
     while True:
         commandBytes: bytes = context.input.read(1)
@@ -175,33 +139,9 @@ def main():
 
         relevantChip = COMMAND_TO_CHIP.get(command)
         if relevantChip in context.chips:
-            relevantChip = context.chips[relevantChip]
-            relevantChip.parse_command(command, operands, context)
-
-            if command == 0xBB:
-                register = operands[0]
-                data = operands[1]
-
-                # - AUDF, one register per channel (0x00, 0x02, 0x04, 0x06)
-                if register in (0x00, 0x02, 0x04, 0x06):
-                    pokeyChannel = register >> 1
-                    pokeyFrequency[pokeyChannel] = data
-                    emitPokeyNote(pokeyChannel, relevantClock)
-                # - AUDC, one register per channel (0x01, 0x03, 0x05, 0x07)
-                elif register in (0x01, 0x03, 0x05, 0x07):
-                    pokeyChannel = register >> 1
-                    pokeyControl[pokeyChannel] = data
-                    emitPokeyNote(pokeyChannel, relevantClock)
-                    context.writeCell(
-                        ("Pokey", pokeyChannel),
-                        "volume",
-                        (hex(0x100 + (data & 0x0F))[-2:]).upper()
-                    )
-
-                # - AUDCTL: clock select, 1.79 MHz channels, 16-bit channel pairs
-                elif register == 0x08:
-                    pokeyAudctl = data
-                    # Doesn't actually do anything yet.
+            # call that chip's command function
+            context.chips[relevantChip].parse_command(
+                command, operands, context)
 
     if context.totalSamples and samplePosition != context.totalSamples:
         warning = f"WARNING Frame count mismatch ({samplePosition} frames counted vs. {

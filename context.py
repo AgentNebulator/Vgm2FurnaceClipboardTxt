@@ -151,7 +151,7 @@ def loadChips(rawClocks: dict[str, int]):
                 case "YM2203":
                     chipData[name] = chips.ym2203.YM2203(clockSpeed, dualChip)
                 case "Pokey":
-                    raise SystemExit("not done")
+                    chipData[name] = chips.pokey.Pokey(clockSpeed, dualChip)
                 case unknown:
                     raise SystemExit(
                         f"Attempted to load unknown chip: {unknown}"
