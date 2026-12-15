@@ -11,8 +11,7 @@ channelTextTemplate: str = "...........|"
 NOTE_NAMES = [f"{n}{o}" for o in range(0, 10)
               for n in ("C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-")]
 
-# I don't know what this does.
-# Preserved from the original nitrofurano code just in case.
+# I don't know what this does... should presumably be removed.
 WEIRD_LINE = "---------8<----------------------------------------------\n"
 
 def hzToNoteName(hz) -> str:
