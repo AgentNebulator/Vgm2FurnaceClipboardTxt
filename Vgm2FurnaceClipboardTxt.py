@@ -5,6 +5,7 @@
 
 import argparse
 import os
+from collections import Counter
 
 from vgmtables import COMMAND_TO_CHIP, vgmOperandCount
 from context import ContextManager
@@ -23,7 +24,7 @@ def parseArguments():
                         help="50 Hz timing, 882 samples per row (default: NTSC 60 Hz, 735)")
     parser.add_argument("--debug", action="store_true",
                         help="also write a trace of every chip write and row boundary in a separate file")
-    parser.add_argument("--samples-per-row",
+    parser.add_argument("--samples-per-row", type=int,
                         help="Samples to do per row. If a song has crazy arpeggios you may want it to be smaller (default 882 or 735 with pal)")
     return parser.parse_args()
 
@@ -154,9 +155,12 @@ def main():
         print(warning)
         context.debug.write(f"{warning}\n")
 
-    if context.droppedNotes:
-        print(f"{context.droppedNotes} notes collided and weren't included in the transcription. "
-              f"If this is noticeable in playback, try a smaller --samples-per-row.")
+    if context.collisions:
+        collisionCounter = Counter(context.collisions)
+        print(f"{len(context.collisions)} writes collided and weren't included in the transcription.\nSpecifically:")
+        for key, value in collisionCounter.items():
+            print(key, value)
+        print(f"If this is noticeable in playback, try a smaller --samples-per-row.")
         # This includes detune so idk
 
     context.close()
