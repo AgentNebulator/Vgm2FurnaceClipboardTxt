@@ -39,6 +39,12 @@ def main():
     else:
         SAMPLES_PER_ROW = 882  # NTSC 60 Hz
 
+    if SAMPLES_PER_ROW <= 0:
+        raise SystemExit(
+            f"Samples per row must be a positive number!"
+            f" (input was {SAMPLES_PER_ROW}) "
+        )
+
     debug: bool = arguments.debug
 
     inputPath = arguments.input
