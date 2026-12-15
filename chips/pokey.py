@@ -50,17 +50,19 @@ class Pokey():
             self.audctl = data
             ctx.writeCell(
                 ("Pokey", 0),
-            "effect",
-            f"11{data:02x}")
+                "effect",
+                f"11{data:02x}"
+            )
 
     def emit_note(self, channel: int, ctx: ContextManager):
         """Pokey needs BOTH AUDF and AUDC before a pitch means anything, and songs
         write them in either order, so this is called on every write to either."""
         control = self.control[channel]
-        if (control & 0xA0) != 0xA0:
-            ctx.debug.write(f"Pokey noise not currently supported, skipped note!\n")
+        if (control & 0b10100000) != 0b10100000:
+            ctx.debug.write(
+                "Pokey noise not currently supported, skipped note!\n")
             return                          # noise not pitch
-        if control & 0x10:
+        if control & 0b00010000:
             return                          # just volume level (?)
         phz = pokeyHz(self.freqs[channel], self.CLOCK_SPEED)
         if phz > 0:
