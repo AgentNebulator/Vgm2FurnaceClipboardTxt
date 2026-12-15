@@ -1,4 +1,12 @@
 import math
+from enum import Enum, auto
+
+class Cell(Enum):
+    """Which field to write"""
+    NOTE = auto()
+    INSTRUMENT = auto()
+    VOLUME = auto()
+    EFFECT = auto()
 
 # Documentation: https://github.com/tildearrow/furnace/blob/640c70db8f2b64b90b630b142c2ecc52aaa9f8ea/papers/clipboard-format.md?plain=1#L4
 
@@ -19,7 +27,6 @@ NOTE_NAMES = [
     f"{n}{o}" for o in range(0, 10)
     for n in ("C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-")
 ]
-
 
 def hzToNoteName(hz) -> tuple[str, int]:
     # TODO: bruh this totally throws out the fine pitch, we gotta add that somewhere

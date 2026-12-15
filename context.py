@@ -1,5 +1,5 @@
 import os
-
+from chips import CHIP_CLASSES, Cell
 from vgmtables import VGM_TO_FURNACE, CHIP_CLOCKS
 from furnacehelper import CLIPBOARD_STRING, CHANNEL_TEMPLATE, patternHeader
 
@@ -7,10 +7,6 @@ try:
     import gzip
 except ImportError:
     gzip = None
-
-
-CURRENTLY_HANDLED_CHIPS = {"YM2203", "Pokey"}
-
 
 class ContextManager():
     def __init__(self, inputPath: str, outputPath: str, debugPath: str):
@@ -71,39 +67,41 @@ class ContextManager():
                 continue
             rawClock = int.from_bytes(
                 self.headers[chipOffset:chipOffset+4], "little")
-            rawClocks[chipName] = rawClock
+
+            if 1_000_000 <= (rawClock & 0x3FFFFFFF) <= 100_000_000:
+                rawClocks[chipName] = rawClock
 
         self.chips = loadChips(rawClocks)
-        self.channelColumn, self.lineTemplate = generateChannels(self.chips)
+        self.channelColumn, self.lineTemplate = generateChannels(rawClocks)
 
         for chip in self.chips.values():
             if chip.DUAL:
                 print(
-                    f"WARNING {chip} is a dual-chip. \n"
+                    f"WARNING {chip.NAME} is a dual-chip. \n"
                     f"Dual chips aren't supported yet, so only the first chip will be transcribed!"
                 )
-
-        unhandled = [c for c in self.chips if c not in CURRENTLY_HANDLED_CHIPS]
-        if unhandled:
-            print("detected but not transcribed:", ", ".join(unhandled))
 
         self.totalSamples = int.from_bytes(self.headers[0x18:0x1B], "little")
 
         self.currentLine = self.lineTemplate
 
         self.rowNotes = {}  # notes already written in a current row
-        self.droppedNotes: int = 0  # notes collided
+        #self.droppedNotes: int = 0  # notes collided
+        self.collisions: [Cell] = []
+        #self.collisions: Counter[Cell] = Counter()
 
-    def writeCell(self, channel: tuple[str, int], cell: str, value: str):
+    def writeCell(self, channel: tuple[str, int], cell: Cell, value: str):
         # Add value (pitch or volume) to the current row at position "index"
         index = 12 * self.channelColumn[channel]
 
         match cell:
-            case "note":
+            case Cell.NOTE:
                 pass
-            case "volume":
+            case Cell.INSTRUMENT:
+                index += 3
+            case Cell.VOLUME:
                 index += 5
-            case "effect":
+            case Cell.EFFECT:
                 # TODO: what about multiple effects?
                 index += 7
             case _:
@@ -113,8 +111,9 @@ class ContextManager():
         if field == 0:
             oldValue = self.rowNotes.get(column, value)
             if oldValue != value:
-                self.droppedNotes += 1  # overwriting a different note
-                self.debug.write(f"WARNING: Overwrote {oldValue} with {value}!\n")
+                # self.droppedNotes += 1  # overwriting a different note
+                self.collisions.append(cell) # overwriting a different note
+                self.debug.write(f"WARNING: Overwrote {cell}: {oldValue} with {value}!\n")
                 # TODO: would be nice to output the location of the overwriting
             self.rowNotes[column] = value
 
@@ -138,28 +137,22 @@ class ContextManager():
 
 
 def loadChips(rawClocks: dict[str, int]):
-    # avoids recursive import
-    import chips
-
     chipData = {}
 
+    untranscribed = []
     for name, clock in rawClocks.items():
         # Might use this somewhere idk
         clockSpeed = clock & 0x3FFFFFFF
         dualChip = bool(clock & 0x40000000)
 
-        if 1_000_000 <= clockSpeed <= 100_000_000:
 
-            match name:
-                case "YM2203":
-                    chipData[name] = chips.ym2203.YM2203(clockSpeed, dualChip)
-                case "Pokey":
-                    chipData[name] = chips.pokey.Pokey(clockSpeed, dualChip)
-                case unknown:
-                    raise SystemExit(
-                        f"Attempted to load unknown chip: {unknown}"
-                    )
-
+        chipClass = CHIP_CLASSES.get(name)
+        if chipClass is None:
+            untranscribed.append(name)  # detected, but we have no handler
+            continue
+        chipData[name] = chipClass(clockSpeed, dualChip)
+    if untranscribed:
+        print("detected but not transcribed:", ", ".join(sorted(untranscribed)))
     return chipData
 
 
@@ -170,7 +163,7 @@ def generateChannels(chips) -> tuple[dict[tuple[str, int], int], str]:
     channelColumn: dict[tuple[str, int], int] = {}
     nextColumn: int = 0
     worthContinuing: bool = False
-    for chipName, chip in chips.items():
+    for chipName in sorted(chips):
 
         furnaceChipInfo = VGM_TO_FURNACE.get(chipName)
         if furnaceChipInfo is None:

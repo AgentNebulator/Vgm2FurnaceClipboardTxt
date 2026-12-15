@@ -1,6 +1,11 @@
-from context import ContextManager
-from furnacehelper import hzToNoteName
+from __future__ import annotations
+from typing import TYPE_CHECKING
+from chips.base import Chip
+from furnacehelper import hzToNoteName, Cell
 
+if TYPE_CHECKING:
+    # jank way to avoid circular dependency
+    from context import ContextManager
 
 def ssgHz(period, clock, divider=32):
     return 0 if period < 1 else clock / (divider * period)
@@ -10,11 +15,10 @@ def fmHz(fnum: int, block: int, clock: int) -> float:
     return fnum * (2 ** block) * (clock / 144) / (2 ** 20)
 
 
-class YM2203():
+class YM2203(Chip):
+    NAME = "YM2203"
     def __init__(self, clockSpeed: int, dualChip: bool):
-        self.NAME = "YM2203"
-        self.CLOCK_SPEED: int = clockSpeed
-        self.DUAL: bool = dualChip
+        super().__init__( clockSpeed, dualChip)
 
         self.CHANNELS: int = 6 * (self.DUAL+1)
         # internal order differs from expected order
@@ -119,15 +123,15 @@ class YM2203():
 
         hz = ssgHz(self.psg_freqs[ch], self.CLOCK_SPEED)
         noteName, detune = hzToNoteName(hz)
-        ctx.writeCell((self.NAME, ch), "note", noteName + "04")
-        ctx.writeCell((self.NAME, ch), "effect", f"E5{detune:02X}")
+        self.write(ch, Cell.NOTE, noteName + "04", ctx)
+        # self.write(ch, "effect", f"E5{detune:02X}", ctx)
 
     def set_ssg_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = (reg >> 3) + 3 + (dual*6)
         self.psg_vols[ch] = data & 0b00001111
 
         value = (hex(0x100 + self.psg_vols[ch])[-2:]).upper()
-        ctx.writeCell((self.NAME, ch), "volume", value)
+        self.write(ch, Cell.VOLUME, value, ctx)
 
     # TODO: this logic might be technically incorrect iirc
     # because it uses Key On/Off for note boundaries which isn't handled
@@ -150,12 +154,12 @@ class YM2203():
 
         hz = fmHz(self.fm_freqs[ch], self.fm_block[ch], self.CLOCK_SPEED)
         noteName, detune = hzToNoteName(hz)
-        ctx.writeCell((self.NAME, ch), "note", noteName + instrument)
+        self.write(ch, Cell.NOTE, noteName + instrument, ctx)
 
         # TODO: The detuning is currently bugged because if a chip natively goes off pitch, this will
         # make it more extreme. Commenting out the effect now as a stopgap. Maybe wait to implement this
         # til after there is a "chip" template class that can handle stuff like this.
-        # ctx.writeCell((self.NAME, ch), "effect", f"E5{detune:02X}")
+        # self.write(ch, "effect", f"E5{detune:02X}", ctx)
 
     def set_fm_instrument_param(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = reg & 0b00000011
