@@ -16,8 +16,8 @@ CHIP_CLOCKS = {
 
 # enum name -> (file id, channel count, display name)
 # VGM header chip name -> (Furnace enum, Furnace file id, channel count)
-# None means Furnace has no equivalent chip, so it cannot be exported to .fur.
-# Furnace ids come from furnace_chips.py (generated from src/engine/sysDef.cpp).
+# None means Furnace does not support the chip
+# Furnace ids come from furnace_chips.py (generated from src/engine/sysDef.cpp)
 VGM_TO_FURNACE = {
     "PSG":          ("SMS", 0x3, 4),
     "YM2413":       ("OPLL", 0x89, 9),
@@ -121,7 +121,9 @@ CHIP_SPECIFIC_COMMANDS = {
     'OKIM5205': [0x32],
 }
 
-COMMAND_TO_CHIP = {item: k for k, v in CHIP_SPECIFIC_COMMANDS.items() for item in v}
+COMMAND_TO_CHIP = {item: k for k, v in CHIP_SPECIFIC_COMMANDS.items()
+                   for item in v}
+
 
 def vgmOperandCount(command) -> int:
     # How many bytes follow a command

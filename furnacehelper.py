@@ -10,23 +10,29 @@ INTERNAL_FORMAT_VERSION = 103
 # but should check to make sure nothing gets broken by that
 
 # Define constants
-clipboardString: str = f"org.tildearrow.furnace - Pattern Data ({INTERNAL_FORMAT_VERSION})"
-channelTextTemplate: str = "...........|"
+CLIPBOARD_STRING: str = f"org.tildearrow.furnace - Pattern Data ({
+    INTERNAL_FORMAT_VERSION})"
+CHANNEL_TEMPLATE: str = "...........|"
 
 # Furnace note names
-NOTE_NAMES = [f"{n}{o}" for o in range(0, 10)
-              for n in ("C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-")]
+NOTE_NAMES = [
+    f"{n}{o}" for o in range(0, 10)
+    for n in ("C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-")
+]
+
 
 def hzToNoteName(hz) -> str:
     # TODO: bruh this totally throws out the fine pitch, we gotta add that somewhere
     if hz > 0:
-        rawNoteValue = round(12 * (math.log(hz / 440) / math.log(2)))  # semitones relative to A4
+        # semitones relative to A4
+        rawNoteValue = round(12 * (math.log(hz / 440) / math.log(2)))
         noteIndex = rawNoteValue + 58  # shift so index 1 == C-0; A-4 lands on 58
         noteIndex = max(noteIndex, 1)
         noteIndex = min(noteIndex, len(NOTE_NAMES))
         return NOTE_NAMES[noteIndex - 1]
 
     return "..."  # blank initialized state
+
 
 def patternHeader(patternIndex: int):
     return f"[Pattern{(hex(0x100 + patternIndex)[-2:]).upper()}]"
