@@ -179,33 +179,33 @@ class YM2203():
                 self.fmi_attack[ch][op] = attack
 
                 ctx.debug.write(f"{key_scale=}, {attack=}\n")
-            case 0x6:
+            case 0x6:  # decay
                 decay = data & 0b00011111
 
                 self.fmi_decay[ch][op] = decay
 
                 ctx.debug.write(f"{decay=}\n")
-            case 0x7:
+            case 0x7:  # sustain
                 sustain = data & 0b00011111
 
                 self.fmi_sustain[ch][op] = sustain
 
                 ctx.debug.write(f"{sustain=}\n")
-            case 0x8:
-                sus_level = (data & 0b11110000) >> 4
+            case 0x8:  # sustain level and release
+                sustain_level = (data & 0b11110000) >> 4
                 release = data & 0b00001111
 
-                self.fmi_sustain_level[ch][op] = sus_level
+                self.fmi_sustain_level[ch][op] = sustain_level
                 self.fmi_release[ch][op] = release
 
-                ctx.debug.write(f"{sus_level=}, {release=}\n")
-            case 0x9:
+                ctx.debug.write(f"{sustain_level=}, {release=}\n")
+            case 0x9:  # ssg envelope
                 ssg_envelope = data & 0b00001111
 
                 self.fmi_ssg_envelope[ch][op] = ssg_envelope
 
                 ctx.debug.write(f"{ssg_envelope=}\n")
-            case 0xA:
+            case 0xA:  # feedback and algorithm (applies to all operators)
                 feedback = (data & 0b001111000) >> 3
                 algorithm = data & 0b00000111
 
