@@ -81,10 +81,13 @@ class YM2203():
 
             # mode set & timer control
             case 0x27:
+                # TODO: handle this... oh boy... handle this......
+                # extended 3rd channel gonna make me refactor everything again
                 ctx.debug.write("Encountered mode set.\n")
 
             # operators on/off, fm channels
             case 0x28:
+                # TODO: handle this
                 ctx.debug.write("Encountered operator on/off.\n")
 
             # fm channel instrument parameters
@@ -98,6 +101,7 @@ class YM2203():
                 self.set_fm_freq(register, data, dual, ctx)
 
             case _:
+                # TODO: handle the rest (well, the relevant ones)
                 ctx.debug.write("Unsupported register write!\n")
 
     def set_ssg_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
@@ -120,10 +124,12 @@ class YM2203():
         ch = (reg >> 3) + 3 + (dual*6)
         self.psg_vols[ch] = data & 0b00001111
 
-        # still gotta make sure this is right
         value = (hex(0x100 + self.psg_vols[ch])[-2:]).upper()
         ctx.writeCell((self.NAME, ch), "volume", value)
 
+    # TODO: this logic might be technically incorrect iirc
+    # because it uses Key On/Off for note boundaries which isn't handled
+    # but it's good enough for now
     def set_fm_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = (reg & 0b00000011) + (dual*6)
 
@@ -149,7 +155,7 @@ class YM2203():
         param = (reg & 0xF0) >> 4
 
         # no newline is intentional! i add more to the line later
-        ctx.debug.write(f"Ch. {ch}, op {op}: ")
+        ctx.debug.write(f"Instrument param set: channel {ch}, operator {op}: ")
 
         match param:
             case 0x3:  # detune and multiplier
@@ -208,12 +214,13 @@ class YM2203():
 
                 ctx.debug.write(f"{feedback=}, {algorithm=}\n")
 
+    # TODO: make these furnace files instead of printing to debug
     def print_fm_instruments(self, ctx: ContextManager):
         channels = [0, 1, 2]
         if self.DUAL:
             channels += [6, 7, 8]
 
-        ctx.debug.write("INSTRUMENT INFO\n")
+        ctx.debug.write("-=- Instrument Info -=-\n\n")
 
         for ch in channels:
             ctx.debug.writelines([
@@ -240,6 +247,6 @@ class YM2203():
                     "\n",
                 ])
 
-            ctx.debug.write("\n---\n\n")
+            ctx.debug.write("-=- End Instrument Info -=-\n")
 
         self.shown_instruments = True
