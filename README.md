@@ -15,7 +15,8 @@ Bugs/issues:
 
 Current plans:
   - Incorporate most chips from the original vgm2txttrackers toolset
-  - ...Excluding ones where it doesn't make sense to make rips in a tracker at all (looking at you, Genesis)
+  - with a priority on ones that don't have other good tools
+  - ...and excluding ones where it doesn't make sense to make rips in a tracker at all (looking at you, Genesis)
 
 -------------------------------
 
