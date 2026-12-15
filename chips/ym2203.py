@@ -59,7 +59,7 @@ class YM2203():
         write = operands[1]
 
         ctx.debug.write(f"YM2203 write: reg {register:#02x},"
-                        "data {write:08b}\n")
+                        f"data {write:08b}\n")
 
         dual = cmd == 0xA5
 
