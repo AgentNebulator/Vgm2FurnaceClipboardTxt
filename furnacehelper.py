@@ -18,7 +18,7 @@ NOTE_NAMES = [f"{n}{o}" for o in range(0, 10)
               for n in ("C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-")]
 
 def hzToNoteName(hz) -> str:
-    # Bruh this totally throws out the fine pitch
+    # TODO: bruh this totally throws out the fine pitch, we gotta add that somewhere
     if hz > 0:
         rawNoteValue = round(12 * (math.log(hz / 440) / math.log(2)))  # semitones relative to A4
         noteIndex = rawNoteValue + 58  # shift so index 1 == C-0; A-4 lands on 58
