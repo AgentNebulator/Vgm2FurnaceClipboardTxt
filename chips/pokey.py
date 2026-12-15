@@ -64,6 +64,6 @@ class Pokey():
             return                          # just volume level (?)
         phz = pokeyHz(self.freqs[channel], self.CLOCK_SPEED)
         if phz > 0:
-            ctx.writeCell(
-                ("Pokey", channel), "note", hzToNoteName(phz)+"00"
-            )
+            noteName, detune = hzToNoteName(phz)
+            ctx.writeCell((self.NAME, channel), "note", noteName+"00")
+            ctx.writeCell((self.NAME, channel), "effect", f"E5{detune:02X}")

@@ -156,7 +156,8 @@ def main():
 
     if context.droppedNotes:
         print(f"{context.droppedNotes} notes collided and weren't included in the transcription. "
-              f"Try a smaller --samples-per-row.")
+              f"If this is noticeable in playback, try a smaller --samples-per-row.")
+        # This includes detune so idk
 
     context.close()
 

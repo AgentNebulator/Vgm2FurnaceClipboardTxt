@@ -118,7 +118,9 @@ class YM2203():
             )
 
         hz = ssgHz(self.psg_freqs[ch], self.CLOCK_SPEED)
-        ctx.writeCell((self.NAME, ch), "note", hzToNoteName(hz) + "04")
+        noteName, detune = hzToNoteName(hz)
+        ctx.writeCell((self.NAME, ch), "note", noteName + "04")
+        ctx.writeCell((self.NAME, ch), "effect", f"E5{detune:02X}")
 
     def set_ssg_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = (reg >> 3) + 3 + (dual*6)
@@ -147,7 +149,13 @@ class YM2203():
         instrument = f"0{ch}" if not dual else f"0{ch-2}"
 
         hz = fmHz(self.fm_freqs[ch], self.fm_block[ch], self.CLOCK_SPEED)
-        ctx.writeCell((self.NAME, ch), "note", hzToNoteName(hz) + instrument)
+        noteName, detune = hzToNoteName(hz)
+        ctx.writeCell((self.NAME, ch), "note", noteName + instrument)
+
+        # TODO: The detuning is currently bugged because if a chip natively goes off pitch, this will
+        # make it more extreme. Commenting out the effect now as a stopgap. Maybe wait to implement this
+        # til after there is a "chip" template class that can handle stuff like this.
+        # ctx.writeCell((self.NAME, ch), "effect", f"E5{detune:02X}")
 
     def set_fm_instrument_param(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = reg & 0b00000011

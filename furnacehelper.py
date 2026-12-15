@@ -21,17 +21,20 @@ NOTE_NAMES = [
 ]
 
 
-def hzToNoteName(hz) -> str:
+def hzToNoteName(hz) -> tuple[str, int]:
     # TODO: bruh this totally throws out the fine pitch, we gotta add that somewhere
     if hz > 0:
         # semitones relative to A4
-        rawNoteValue = round(12 * (math.log(hz / 440) / math.log(2)))
+        exactSemitones = 12 * (math.log(hz / 440) / math.log(2))
+        rawNoteValue = round(exactSemitones)
+        rawDetune: float = exactSemitones - rawNoteValue  # -0.5 .. +0.5 semitones
+        furnaceDetune: int = min(0xFF, round(0x80 + 0x7F * rawDetune))
         noteIndex = rawNoteValue + 58  # shift so index 1 == C-0; A-4 lands on 58
         noteIndex = max(noteIndex, 1)
         noteIndex = min(noteIndex, len(NOTE_NAMES))
-        return NOTE_NAMES[noteIndex - 1]
+        return NOTE_NAMES[noteIndex - 1], furnaceDetune
 
-    return "..."  # blank initialized state
+    return "...", 0  # blank initialized state
 
 
 def patternHeader(patternIndex: int):
