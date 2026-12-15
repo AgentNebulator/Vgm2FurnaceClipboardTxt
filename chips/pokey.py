@@ -26,7 +26,7 @@ class Pokey():
         register = operands[0]
         data = operands[1]
 
-        ctx.debug.write(f"Pokey write: reg {register:#02x},"
+        ctx.debug.write(f"Pokey write: reg {register:#02x}, "
                         f"data {data:08b}\n")
 
         # AUDF, one register per channel (0x00, 0x02, 0x04, 0x06)

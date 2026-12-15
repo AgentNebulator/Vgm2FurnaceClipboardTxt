@@ -73,7 +73,7 @@ def main():
         # operand number exceptions
         if command == 0x66:
             # "end of sound data"
-            context.debug.write("--vgm-eof--\n")
+            context.debug.write("-=- VGM end of file -=-\n")
             context.output.write(" \n")
             break
         elif command == 0x67:
@@ -98,9 +98,8 @@ def main():
 
         # delays that advance the sample counter
         if command == 0x61:
-            # Two bytes "nn nn"
-            # "Wait n samples, n can range from 0 to 65535 (approx 1.49 seconds).
-            # Longer pauses than this are represented by multiple wait commands.""
+            # Wait n samples, n can range from 0 to 65535.
+            # Longer pauses are represented by multiple wait commands.
             samplePosition += ((operands[1] << 8) + operands[0])
         elif command == 0x62:
             # "wait 735 samples (60th of a second)"
