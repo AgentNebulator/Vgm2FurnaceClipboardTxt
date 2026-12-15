@@ -73,9 +73,11 @@ def main():
     USING_VGZ: bool = (gzip is not None) and inputFilename.endswith(".vgz")
 
     if arguments.samples_per_row is not None:
-        SAMPLES_PER_ROW = arguments.samples_per_row
+        SAMPLES_PER_ROW = arguments.samples_per_row # Custom samples per row
+    elif arguments.pal:
+        SAMPLES_PER_ROW = 735 # PAL 50 Hz
     else:
-        SAMPLES_PER_ROW: int = 882 if arguments.pal else 735  # PAL 50 Hz vs NTSC 60 Hz
+        SAMPLES_PER_ROW = 882 # NTSC 60 Hz
 
     debug: bool = arguments.debug
 
@@ -85,9 +87,7 @@ def main():
     else:
         inputFile = open(inputFilename, "rb")
 
-    headerValue = [0 for _ in range(256 + 1)]
-    for i in range(256):
-        headerValue[i] = int.from_bytes(inputFile.read(1), "little")
+    headerValue = inputFile.read(256)
 
     inputFile.close()
     if bytes(headerValue[0:4]) != b"Vgm ":
