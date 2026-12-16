@@ -9,7 +9,7 @@ from collections import Counter
 
 from vgmtables import COMMAND_TO_CHIP, vgmOperandCount
 from context import ContextManager
-from furnacehelper import PATTERN_SIZE
+from furnacehelper import PATTERN_SIZE, FurnaceLine
 
 
 def parseArguments():
@@ -58,6 +58,16 @@ def main():
     # skip to values
     context.input.seek(0)
     context.input.read(context.headerSize)  # skip over the header
+
+    context.output.write("--- List of chips ---\n")
+    for chipName, chip in context.chips.items():
+        context.output.write(
+            f"{chipName}{
+                " (x2)" if chip.DUAL else ""
+            }, clock speed {chip.CLOCK_SPEED / 1000000.0}\n"
+        )
+
+    context.output.write("------\n")
 
     context.writeNewPattern(0)
 
@@ -126,18 +136,17 @@ def main():
 
             # Creates a new pattern if needed
             if rowInPattern > (PATTERN_SIZE - 1):
-                context.output.write(" \n")
                 patternIndex += 1
                 rowInPattern = 0
                 context.writeNewPattern(patternIndex)
 
-            if context.currentLine == context.lineTemplate:
+            if context.currentLine.is_unchanged():
                 context.debug.write("Line written (unchanged).\n")
             else:
                 context.debug.write("Line written.\n")
 
-            context.output.write(context.currentLine+"\n")
-            context.currentLine = context.lineTemplate
+            context.output.write(context.currentLine.get_string()+"\n")
+            context.currentLine = FurnaceLine(context.totalChannels)
 
             context.rowCells.clear()
             nextRowSample += SAMPLES_PER_ROW
@@ -157,7 +166,8 @@ def main():
 
     if context.collisions:
         collisionCounter = Counter(context.collisions)
-        print(f"{len(context.collisions)} writes collided and weren't included in the transcription.\nSpecifically:")
+        print(f"{len(context.collisions)
+                 } writes collided and weren't included in the transcription.\nSpecifically:")
         for key, value in collisionCounter.items():
             print(key, value)
         print(f"If this is noticeable in playback, try a smaller --samples-per-row.")

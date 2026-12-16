@@ -1,10 +1,12 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
 from chips.base import Chip
+from furnacehelper import hzToNoteName, Cell
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
     from context import ContextManager
+
 
 def ssgHz(period, clock, divider=32):
     return 0 if period < 1 else clock / (divider * period)
@@ -16,9 +18,11 @@ def fmHz(fnum: int, block: int, clock: int) -> float:
 
 class YM2203(Chip):
     NAME = "YM2203"
-    def __init__(self, clockSpeed: int, dualChip: bool):
-        super().__init__( clockSpeed, dualChip)
 
+    def __init__(self, clockSpeed: int, dualChip: bool):
+        super().__init__(clockSpeed, dualChip)
+
+        self.BASE_CHANNELS: int = 6
         self.CHANNELS: int = 6 * (self.DUAL+1)
         # internal order differs from expected order
         self.OPERATORS: list[int] = [0, 2, 1, 3]
@@ -61,16 +65,15 @@ class YM2203(Chip):
         register = operands[0]
         data = operands[1]
 
-        ctx.debug.write(f"YM2203 write: reg {register:#02x}, "
-                        f"data {data:08b}\n")
-
         dual = cmd == 0xA5
+
+        ctx.debug.write(f"YM2203 write: reg {register:#02x}, "
+                        f"data {data:08b} (dual: {dual})\n")
 
         if dual and not self.DUAL:
             raise SystemExit(
                 f"Malformed!!! Not dual chip, but writing to register {
-                    register
-                }."
+                    register}."
             )
 
         match register:
@@ -182,33 +185,33 @@ class YM2203(Chip):
                 self.fmi_attack[ch][op] = attack
 
                 ctx.debug.write(f"{key_scale=}, {attack=}\n")
-            case 0x6:
+            case 0x6:  # decay
                 decay = data & 0b00011111
 
                 self.fmi_decay[ch][op] = decay
 
                 ctx.debug.write(f"{decay=}\n")
-            case 0x7:
+            case 0x7:  # sustain
                 sustain = data & 0b00011111
 
                 self.fmi_sustain[ch][op] = sustain
 
                 ctx.debug.write(f"{sustain=}\n")
-            case 0x8:
-                sus_level = (data & 0b11110000) >> 4
+            case 0x8:  # sustain level and release
+                sustain_level = (data & 0b11110000) >> 4
                 release = data & 0b00001111
 
-                self.fmi_sustain_level[ch][op] = sus_level
+                self.fmi_sustain_level[ch][op] = sustain_level
                 self.fmi_release[ch][op] = release
 
-                ctx.debug.write(f"{sus_level=}, {release=}\n")
-            case 0x9:
+                ctx.debug.write(f"{sustain_level=}, {release=}\n")
+            case 0x9:  # ssg envelope
                 ssg_envelope = data & 0b00001111
 
                 self.fmi_ssg_envelope[ch][op] = ssg_envelope
 
                 ctx.debug.write(f"{ssg_envelope=}\n")
-            case 0xA:
+            case 0xA:  # feedback and algorithm (applies to all operators)
                 feedback = (data & 0b001111000) >> 3
                 algorithm = data & 0b00000111
 

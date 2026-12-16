@@ -15,18 +15,19 @@ def pokeyHz(audioFrequency, clock, divider, offset):
 
 class Pokey(Chip):
     NAME = "Pokey"
-    def __init__(self, clockSpeed: int, dualChip: bool):
-        super().__init__( clockSpeed, dualChip)
 
-        # I wonder if this math could be moved to the base class, I assume the logic is always the same
+    def __init__(self, clockSpeed: int, dualChip: bool):
+        super().__init__(clockSpeed, dualChip)
+        self.BASE_CHANNELS: int = 4
         self.CHANNELS: int = 4 * (self.DUAL+1)
 
         # AUDF, indexed by Pokey channel 0-3
-        self.freqs: list[int] = [0, 0, 0, 0]
+        self.freqs: list[int] = [0] * self.CHANNELS
         # AUDC: distortion, volume-only flag, vol
-        self.control: list[int] = [0, 0, 0, 0]
+        self.control: list[int] = [0] * self.CHANNELS
         # clock select and channel-joining flags
         self.audctl: int = 0
+        self.audctl_dual: int = 0
 
     @property
     def POLY9(self) -> bool:
@@ -114,33 +115,68 @@ class Pokey(Chip):
         register = operands[0]
         data = operands[1]
 
+        dual: bool = bool(register & 0x80)
+        register = (register & ~0x80)
+
         ctx.debug.write(f"Pokey write: reg {register:#02x}, "
-                        f"data {data:08b}\n")
+                        f"data {data:08b} (dual: {dual})\n")
+
+        if dual and not self.DUAL:
+            raise SystemExit(
+                f"Malformed!!! Not dual chip, but writing to register {
+                    register}."
+            )
 
         # AUDF, one register per channel (0x00, 0x02, 0x04, 0x06)
         if register in (0x00, 0x02, 0x04, 0x06):
-            channel = register >> 1
+            channel = (register >> 1) + self.get_dual_offset(dual)
             self.freqs[channel] = data
             if self.isPairedHigh(channel):
                 channel -= 1
             self.emit_note(channel, ctx)
         # AUDC, one register per channel (0x01, 0x03, 0x05, 0x07)
         elif register in (0x01, 0x03, 0x05, 0x07):
-            channel = register >> 1
+            channel = (register >> 1) + self.get_dual_offset(dual)
             self.control[channel] = data
             deFactoAUDC = self.control[self.audcChannel(channel)] # For paired channels
             deFactoVolume = deFactoAUDC & 0x0F
             if self.isPairedHigh(channel):
                 channel -= 1
             self.emit_note(channel, ctx)
+            waveforms = (
+                0b0000,
+                0b0010,
+                0b0100,
+                0b0110,
+                0b1000,
+                0b1110,  # second bit doesn't matter
+                0b1100,
+                0b1111   # first three bits don't matter
+            )
+
+            wave = data >> 4
+
+            # get matching waveform
+            wave_index = list(
+                (w & wave) == wave for w in waveforms
+            ).index(True)
+
+            self.writeEffect(channel, 0x10, wave_index, ctx)
             self.writeVolume(channel, deFactoVolume, ctx)
 
         # AUDCTL: clock select, 1.79 MHz channels, 16-bit channel pairs
         elif register == 0x08:
-            self.audctl = data
+            if dual:
+                self.audctl_dual = data
+            else:
+                self.audctl = data
             for channel in range(len(self.control)): # Unsure if generalizable to dual chip
                 self.emit_note(channel, ctx)
             self.writeEffect(0, 0x11, self.audctl, ctx)
+            self.place_effect(
+                f"11{data:02X}", self.get_channel_range(dual), ctx)
+        else:
+            ctx.debug.write("Unsupported register write!\n")
 
     def emit_note(self, channel: int, ctx: ContextManager):
         """Pokey needs BOTH AUDF and AUDC before a pitch means anything, and songs
@@ -149,10 +185,10 @@ class Pokey(Chip):
         if self.isPairedHigh(channel):
             # Merged channel just acting as upper byte for the other.
             return
-        if (control & 0xA0) != 0xA0:
+        if (control & 0b10100000) != 0b10100000:
             ctx.debug.write(f"Pokey noise not currently supported, note was skipped!\n")
             return                          # noise not pitch
-        if control & 0x10:
+        if control & 0b00010000:
             return                          # just volume level (?)
 
         phz = pokeyHz(self.periodFor(channel), self.CLOCK_SPEED, *self.clockFor(channel))
