@@ -57,16 +57,9 @@ class Chip:
         #  it doesn't handle original chip deviation from standard tuning
         # self.write(channel, "effect", f"E5{detune:02X}", ctx)
 
-
-
-    def writeEffect(self, channel: int, effectName: int, effectParameter: int, ctx: ContextManager):
-        if effectName < 0:
-            raise SystemExit(f"{self.NAME} ch{channel}: effect ID {effectName:#x} out of range")
-        if effectParameter < 0:
-            raise SystemExit(f"{self.NAME} ch{channel}: effect parameter {effectParameter:#x} out of range")
-        self.write(channel, Cell.EFFECT, formatEffect(effectName, effectParameter), ctx)
-
     def writeVolume(self, channel: int, volume: int, ctx: ContextManager):
+        # TODO: It would be really cool if this and the effect writer could see when another
+        # write would be redundant by seeing which effects persist between notes
         if volume < 0:
             raise SystemExit(f"{self.NAME} ch{channel}: volume {volume:#x} out of range!")
         elif volume == 0:
@@ -74,6 +67,12 @@ class Chip:
             self.write(channel, Cell.NOTE, "OFF", ctx)
         self.write(channel, Cell.VOLUME, f"{volume:02X}", ctx)
 
+    def writeEffect(self, channel: int, effectName: int, effectParameter: int, ctx: ContextManager):
+        if effectName < 0:
+            raise SystemExit(f"{self.NAME} ch{channel}: effect ID {effectName:#x} out of range")
+        if effectParameter < 0:
+            raise SystemExit(f"{self.NAME} ch{channel}: effect parameter {effectParameter:#x} out of range")
+        self.write(channel, Cell.EFFECT, formatEffect(effectName, effectParameter), ctx)
 
     def place_effect(self, channelRange: list[int], effectName: int, effectParameter: int, ctx: ContextManager) -> bool:
         # Returns True if it successfully placed the effect without a problem
