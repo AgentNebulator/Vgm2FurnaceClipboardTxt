@@ -11,9 +11,7 @@ PATTERN_SIZE: int = 256
 DIV_ENGINE_VERSION = 260
 
 # Define constants
-CLIPBOARD_STRING: str = f"org.tildearrow.furnace - Pattern Data ({
-    DIV_ENGINE_VERSION})"
-CHANNEL_TEMPLATE: str = "...........|" # Can only store one effect...
+CLIPBOARD_STRING: str = f"org.tildearrow.furnace - Pattern Data ({DIV_ENGINE_VERSION})"
 
 CHROMATIC_SCALE = "C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"
 
@@ -51,7 +49,7 @@ class FurnaceLine():
 
         self.channels = [self.template.copy() for _ in range(channels)]
 
-    def __getitem__(self, key) -> dict[Cell, str | None]:
+    def __getitem__(self, key) -> dict[Cell, None]:
         return self.channels[key]
 
     def get(self, ch: int, cell: Cell) -> str | None:
@@ -74,7 +72,7 @@ class FurnaceLine():
     def get_string(self) -> str:
         output = ""
         for channel in self.channels:
-            note = channel[Cell.NOTE] or "..."
+            note = channel[Cell.NOTE] or BLANK_NOTE
             inst = channel[Cell.INSTRUMENT] or ".."
             vol = channel[Cell.VOLUME] or ".."
             effect = channel[Cell.EFFECT] or "...."

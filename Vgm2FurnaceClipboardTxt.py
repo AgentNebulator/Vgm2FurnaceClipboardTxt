@@ -77,6 +77,8 @@ def main():
     nextRowSample: int = 0  # This was 300 in the original code, idk why
 
     while True:
+        # TODO: Split this into two loops, one for making a collection of FurnaceLines,
+        #  the second to actually print them. This will enable multi-column effects!
         commandBytes: bytes = context.input.read(1)
 
         if commandBytes == b"":  # If the file ended, we're done.

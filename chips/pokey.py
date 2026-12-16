@@ -6,12 +6,9 @@ if TYPE_CHECKING:
     # jank way to avoid circular dependency
     from context import ContextManager
 
+# Divisors for MHz levels
 DIV_64 = 28       # divisor for 1.78979 MHz clock to 63.9211 kHz
 DIV_15 = 114      #divisor for 1.78979 MHz clock to 15.6999 kHz
-
-def pokeyHz(audioFrequency, clock, divider, offset):
-    """Base 64 kHz mode. AUDCTL can change the divider (15 kHz) or the offset."""
-    return (clock / divider) / (2 * (audioFrequency + offset))
 
 # AUDCTL bits, from MAME src/devices/sound/pokey.cpp:143-152
 POLY9       = 0x80  # noise timbre, 9-bit vs 17-bit
@@ -22,6 +19,11 @@ CH34_JOINED = 0x08  # ch 2+3 become one 16-bit counter
 CH1_FILTER  = 0x04  # highpass on ch 0
 CH2_FILTER  = 0x02  # highpass on ch 1
 CLK_15KHZ   = 0x01  # base divider 114 instead of 28
+
+# Pitch calculation
+def pokeyHz(audioFrequency, clock, divider, offset):
+    """Base 64 kHz mode. AUDCTL can change the divider (15 kHz) or the offset."""
+    return (clock / divider) / (2 * (audioFrequency + offset))
 
 class Pokey(Chip):
     NAME = "Pokey"
