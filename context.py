@@ -82,7 +82,7 @@ class ContextManager():
                     f"Dual chips aren't supported yet, so only the first chip will be transcribed!"
                 )
 
-        self.totalSamples = int.from_bytes(self.headers[0x18:0x1B], "little")
+        self.totalSamples = int.from_bytes(self.headers[0x18:0x1C], "little")
 
         self.currentLine = self.lineTemplate
 

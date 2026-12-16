@@ -74,6 +74,7 @@ def main():
 
         command: int = int.from_bytes(commandBytes, "little")
 
+        # PyCharm is yelling at me that "Unresolved attribute reference 'write' for class 'bool'" idk why lol
         context.debug.write(f"Processing command {hex(command)}.\n")
 
         # operand number exceptions
