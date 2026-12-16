@@ -105,6 +105,10 @@ class Pokey(Chip):
             # every unjoined case
             return self.freqs[channel]
 
+    def audcChannel(self, channel: int) -> int:
+        # For a joined pair, the AUDC (distortion and volume) lives in the high channel
+        # source: MAME pokey.cpp:1209–1221, Furnace pokey.cpp:287–293
+        return channel + 1 if self.isPairedLow(channel) else channel
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         register = operands[0]
@@ -124,11 +128,12 @@ class Pokey(Chip):
         elif register in (0x01, 0x03, 0x05, 0x07):
             channel = register >> 1
             self.control[channel] = data
+            deFactoAUDC = self.control[self.audcChannel(channel)] # For paired channels
+            deFactoVolume = deFactoAUDC & 0x0F
             if self.isPairedHigh(channel):
                 channel -= 1
             self.emit_note(channel, ctx)
-            volumeSource = channel + 1 if self.isPairedLow(channel) else channel # furnace quirkiness
-            self.writeVolume(volumeSource, data & 0x0F, ctx)
+            self.writeVolume(channel, deFactoVolume, ctx)
 
         # AUDCTL: clock select, 1.79 MHz channels, 16-bit channel pairs
         elif register == 0x08:
@@ -140,7 +145,7 @@ class Pokey(Chip):
     def emit_note(self, channel: int, ctx: ContextManager):
         """Pokey needs BOTH AUDF and AUDC before a pitch means anything, and songs
         write them in either order, so this is called on every write to either."""
-        control = self.control[channel]
+        control = self.control[self.audcChannel(channel)]
         if self.isPairedHigh(channel):
             # Merged channel just acting as upper byte for the other.
             return
