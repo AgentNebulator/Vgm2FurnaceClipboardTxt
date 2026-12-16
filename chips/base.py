@@ -56,4 +56,7 @@ class Chip:
     def writeVolume(self, channel: int, volume: int, ctx: ContextManager):
         if volume < 0:
             raise SystemExit(f"{self.NAME} ch{channel}: volume {volume:#x} out of range!")
+        elif volume == 0:
+            # TODO: This inflates the collision count for some reason idk how to make it ignore that
+            self.write(channel, Cell.NOTE, "OFF", ctx)
         self.write(channel, Cell.VOLUME, f"{volume:02X}", ctx)
