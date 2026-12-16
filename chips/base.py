@@ -28,8 +28,8 @@ class Chip:
         return dual*self.BASE_CHANNELS
 
     def get_channel_range(self, dual: bool) -> list[int]:
-        dualChannels = self.CHANNELS * dual
-        return [c for c in range(dualChannels, self.CHANNELS+dualChannels)]
+        dualChannels = self.BASE_CHANNELS * dual
+        return [c for c in range(dualChannels, self.BASE_CHANNELS+dualChannels)]
 
     def write(self, channel: int, cell: Cell, data: str, ctx: ContextManager):
         ctx.writeCell(
@@ -37,6 +37,8 @@ class Chip:
         )
 
     def place_effect(self, value: str, channelRange: list[int], ctx: ContextManager) -> bool:
+        ctx.debug.write(f"Attempting to place effect in one of {
+                        channelRange}\n")
         for ch in channelRange:
             if ctx.currentLine[ch][Cell.EFFECT] is None:
                 self.write(ch, Cell.EFFECT, value, ctx)

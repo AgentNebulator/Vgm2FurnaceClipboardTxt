@@ -121,7 +121,7 @@ class ContextManager():
         self.debug.close()
 
 
-def loadChips(rawClocks: dict[str, int]):
+def loadChips(rawClocks: dict[str, int]) -> dict[str, Chip]:
     chipData = {}
 
     untranscribed = []

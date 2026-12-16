@@ -65,10 +65,10 @@ class YM2203(Chip):
         register = operands[0]
         data = operands[1]
 
-        ctx.debug.write(f"YM2203 write: reg {register:#02x}, "
-                        f"data {data:08b}\n")
-
         dual = cmd == 0xA5
+
+        ctx.debug.write(f"YM2203 write: reg {register:#02x}, "
+                        f"data {data:08b} (dual: {dual})\n")
 
         if dual and not self.DUAL:
             raise SystemExit(

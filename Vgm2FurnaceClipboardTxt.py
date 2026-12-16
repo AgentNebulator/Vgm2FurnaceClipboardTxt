@@ -60,6 +60,16 @@ def main():
     context.input.seek(0)
     context.input.read(context.headerSize)  # skip over the header
 
+    context.output.write("--- List of chips ---\n")
+    for chipName, chip in context.chips.items():
+        context.output.write(
+            f"{chipName}{
+                " (x2)" if chip.DUAL else ""
+            }, clock speed {chip.CLOCK_SPEED / 1000000.0}\n"
+        )
+
+    context.output.write("------\n")
+
     context.writeNewPattern(0)
 
     samplePosition: int = 0
