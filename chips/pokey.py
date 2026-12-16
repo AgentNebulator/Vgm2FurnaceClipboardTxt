@@ -70,5 +70,6 @@ class Pokey(Chip):
         if phz > 0:
             noteName, detune = hzToNoteName(phz)
             self.write(channel, Cell.NOTE, noteName, ctx)
-            self.write(channel, Cell.INSTRUMENT, "00", ctx)
+            if noteName != "...":
+                self.write(channel, Cell.INSTRUMENT, "00", ctx)
             # self.write(channel, "effect", f"E5{detune:02X}", ctx)

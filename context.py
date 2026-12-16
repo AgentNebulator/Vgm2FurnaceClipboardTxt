@@ -79,8 +79,8 @@ class ContextManager():
         for chip in self.chips.values():
             if chip.DUAL:
                 print(
-                    f"WARNING {chip.NAME} is a dual-chip. \n"
-                    f"Dual chips aren't supported yet, so only the first chip will be transcribed!"
+                    f"It looks like {chip.NAME} is a dual-chip! "
+                    f"Support is preliminary, so there might be bugs."
                 )
 
         self.totalSamples = int.from_bytes(self.headers[0x18:0x1B], "little")
@@ -155,6 +155,9 @@ def generateChannels(chips: dict[str, Chip]) -> tuple[dict[tuple[str, int], int]
             continue  # Furnace has no equivalent; it gets no columns
         else:
             furnaceEnum, furnaceId, channelCount = furnaceChipInfo
+            if chip.DUAL:
+                channelCount *= 2
+
             for chipChannel in range(channelCount):
                 channelColumn[(chipName, chipChannel)] = nextColumn
                 nextColumn += 1
