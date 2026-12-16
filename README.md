@@ -7,15 +7,8 @@
 Using THIS documentation as a base https://vgmrips.net/wiki/VGM_Specification
 
 -------------------------------
-Bugs/issues:
-  - Currently only supports YM2203 and Pokey only.
-  - The fine pitch gets discarded
-  - The instruments don't import at all, you'll currently need to use another tool to get those.
 
-Current plans:
-  - Incorporate most chips from the original vgm2txttrackers toolset
-  - with a priority on ones that don't have other good tools
-  - ...and excluding ones where it doesn't make sense to make rips in a tracker at all (looking at you, Genesis)
+Currently only supports YM2203 and Pokey only. We plan to incorporate most chips from the original vgm2txttrackers tools, with a priority on ones that don't have other good tools ...and excluding ones where it doesn't make sense to make rips in a tracker at all (looking at you, Genesis)!
 
 -------------------------------
 
