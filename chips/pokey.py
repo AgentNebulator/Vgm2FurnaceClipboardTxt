@@ -18,6 +18,7 @@ class Pokey(Chip):
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip)
+        self.BASE_CHANNELS: int = 4
         self.CHANNELS: int = 4 * (self.DUAL+1)
 
         # AUDF, indexed by Pokey channel 0-3
@@ -30,6 +31,8 @@ class Pokey(Chip):
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         register = operands[0]
         data = operands[1]
+
+        dual: bool = bool(register & 0x80)
 
         ctx.debug.write(f"Pokey write: reg {register:#02x}, "
                         f"data {data:08b}\n")
@@ -50,7 +53,8 @@ class Pokey(Chip):
         # AUDCTL: clock select, 1.79 MHz channels, 16-bit channel pairs
         elif register == 0x08:
             self.audctl = data
-            self.place_effect(f"11{data:02x}", ctx)
+            self.place_effect(
+                f"11{data:02x}", self.get_channel_range(dual), ctx)
 
     def emit_note(self, channel: int, ctx: ContextManager):
         """Pokey needs BOTH AUDF and AUDC before a pitch means anything, and songs

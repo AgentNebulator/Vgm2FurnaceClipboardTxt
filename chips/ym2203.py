@@ -22,6 +22,7 @@ class YM2203(Chip):
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip)
 
+        self.BASE_CHANNELS: int = 6
         self.CHANNELS: int = 6 * (self.DUAL+1)
         # internal order differs from expected order
         self.OPERATORS: list[int] = [0, 2, 1, 3]
@@ -72,8 +73,7 @@ class YM2203(Chip):
         if dual and not self.DUAL:
             raise SystemExit(
                 f"Malformed!!! Not dual chip, but writing to register {
-                    register
-                }."
+                    register}."
             )
 
         match register:

@@ -1,5 +1,6 @@
 import os
 from chips import CHIP_CLASSES
+from chips.base import Chip
 from vgmtables import VGM_TO_FURNACE, CHIP_CLOCKS
 from furnacehelper import CLIPBOARD_STRING, patternHeader, FurnaceLine, Cell
 
@@ -73,7 +74,7 @@ class ContextManager():
                 rawClocks[chipName] = rawClock
 
         self.chips = loadChips(rawClocks)
-        self.channelColumn, self.totalChannels = generateChannels(rawClocks)
+        self.channelColumn, self.totalChannels = generateChannels(self.chips)
 
         for chip in self.chips.values():
             if chip.DUAL:
@@ -140,28 +141,26 @@ def loadChips(rawClocks: dict[str, int]):
     return chipData
 
 
-def generateChannels(chips) -> tuple[dict[tuple[str, int], int], int]:
+def generateChannels(chips: dict[str, Chip]) -> tuple[dict[tuple[str, int], int], int]:
     columnsNumber: int = 0
 
     # one column per Furnace channel, chips laid out in a stable order
     channelColumn: dict[tuple[str, int], int] = {}
     nextColumn: int = 0
-    worthContinuing: bool = False
-    for chipName in sorted(chips):
+    for chipName, chip in sorted(chips.items(), key=lambda item: item[1]):
 
         furnaceChipInfo = VGM_TO_FURNACE.get(chipName)
         if furnaceChipInfo is None:
             print(f"{chipName} is not supported by Furnace! It will be skipped.")
             continue  # Furnace has no equivalent; it gets no columns
         else:
-            worthContinuing = True
             furnaceEnum, furnaceId, channelCount = furnaceChipInfo
             for chipChannel in range(channelCount):
                 channelColumn[(chipName, chipChannel)] = nextColumn
                 nextColumn += 1
             columnsNumber += channelCount
 
-    if not worthContinuing:
+    if columnsNumber == 0:
         raise SystemExit("None of these chips are supported by Furnace!")
 
     return channelColumn, columnsNumber

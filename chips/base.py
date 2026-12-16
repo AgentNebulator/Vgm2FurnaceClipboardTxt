@@ -13,6 +13,7 @@ class Chip:
     Cell = Cell
 
     NAME: str
+    BASE_CHANNELS: int
     CHANNELS: int
 
     def __init__(self, clockSpeed: int, dualChip: bool):
@@ -23,14 +24,19 @@ class Chip:
         raise NotImplementedError(
             f"{type(self).__name__} has no parse_command yet")
 
+    def get_dual_offset(self, dual: bool) -> int:
+        return dual*self.BASE_CHANNELS
+
+    def get_channel_range(self, dual: bool) -> list[int]:
+        dualChannels = self.CHANNELS * dual
+        return [c for c in range(dualChannels, self.CHANNELS+dualChannels)]
+
     def write(self, channel: int, cell: Cell, data: str, ctx: ContextManager):
-        ctx.writeCell((self.NAME, channel), cell, data)
+        ctx.writeCell(
+            (self.NAME, channel), cell, data
+        )
 
-    def place_effect(self, value: str, ctx: ContextManager, channelRange: list[int] | None = None) -> bool:
-        # assume all are valid if not provided
-        if channelRange is None:
-            channelRange = [i for i in range(self.CHANNELS)]
-
+    def place_effect(self, value: str, channelRange: list[int], ctx: ContextManager) -> bool:
         for ch in channelRange:
             if ctx.currentLine[ch][Cell.EFFECT] is None:
                 self.write(ch, Cell.EFFECT, value, ctx)

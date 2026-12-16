@@ -126,7 +126,6 @@ def main():
 
             # Creates a new pattern if needed
             if rowInPattern > (PATTERN_SIZE - 1):
-                context.output.write(" \n")
                 patternIndex += 1
                 rowInPattern = 0
                 context.writeNewPattern(patternIndex)
