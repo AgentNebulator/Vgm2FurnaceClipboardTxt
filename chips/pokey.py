@@ -6,10 +6,12 @@ if TYPE_CHECKING:
     # jank way to avoid circular dependency
     from context import ContextManager
 
-def pokeyHz(audioFrequency, clock, divider=28, offset=1):
+DIV_64 = 28       # divisor for 1.78979 MHz clock to 63.9211 kHz
+DIV_15 = 114      #divisor for 1.78979 MHz clock to 15.6999 kHz
+
+def pokeyHz(audioFrequency, clock, divider, offset):
     """Base 64 kHz mode. AUDCTL can change the divider (15 kHz) or the offset."""
     return (clock / divider) / (2 * (audioFrequency + offset))
-
 
 class Pokey(Chip):
     NAME = "Pokey"
@@ -26,6 +28,84 @@ class Pokey(Chip):
         # clock select and channel-joining flags
         self.audctl: int = 0
 
+    @property
+    def POLY9(self) -> bool:
+        # noise timbre, 9bit vs 17bit
+        # /selects POLY9 or POLY17
+        return bool(self.audctl & 0x80)
+
+    @property
+    def CH1_HICLK(self) -> bool:
+        # ch 0 clocks at 1.79
+        return bool(self.audctl & 0x40)
+
+    @property
+    def CH3_HICLK(self) -> bool:
+        # ch 2 clocks at 1.79 MHz
+        return bool(self.audctl & 0x20)
+
+    @property
+    def CH12_JOINED(self) -> bool:
+        # ch 0+1 become one 16-bit counter
+        return bool(self.audctl & 0x10)
+
+    @property
+    def CH34_JOINED(self) -> bool:
+        # ch 2+3 become one 16-bit counter
+        return bool(self.audctl & 0x08)
+
+    @property
+    def CH1_FILTER(self) -> bool:
+        # highpass on ch 0
+        return bool(self.audctl & 0x04)
+
+    @property
+    def CH2_FILTER(self) -> bool:
+        # highpass on ch 1
+        return bool(self.audctl & 0x02)
+
+    @property
+    def CLK_15KHZ(self) -> bool:
+        # base divider will be 114 instead of 28
+        return bool(self.audctl & 0x01)
+
+    def clockFor(self, channel) -> tuple[int, int]:
+        # Get divider and offset for a channel depending on current AUDCTL
+        # source: https://github.com/mamedev/mame/blob/master/src/devices/sound/pokey.cpp
+
+        if (channel == 0 and self.CH1_HICLK) or (channel == 2 and self.CH3_HICLK):
+            divider = 1
+            offset = 7 if self.isPairedLow(channel) else 4
+        else:
+            offset = 1
+
+            if self.CLK_15KHZ:
+                divider = DIV_15
+            else:
+                divider = DIV_64
+
+        return divider, offset
+
+    def isPairedLow(self, channel: int) -> bool:
+        # Is this channel the low byte of a joined pair?
+        return (channel == 0 and self.CH12_JOINED) or (channel == 2 and self.CH34_JOINED)
+
+
+    def isPairedHigh(self, channel: int) -> bool:
+        # Is this channel just the high byte of a joined pair?
+        return (channel == 1 and self.CH12_JOINED) or (channel == 3 and self.CH34_JOINED)
+
+    def periodFor(self, channel) -> int:
+        # see MAME Pokey.cpp 692–775
+        if self.CH12_JOINED and channel == 0:
+            return self.freqs[0] + 256 * self.freqs[1]
+        elif self.CH34_JOINED and channel == 2:
+            return self.freqs[2] + 256 * self.freqs[3]
+        else:
+            # every unjoined case
+            return self.freqs[channel]
+
+
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         register = operands[0]
         data = operands[1]
@@ -37,28 +117,39 @@ class Pokey(Chip):
         if register in (0x00, 0x02, 0x04, 0x06):
             channel = register >> 1
             self.freqs[channel] = data
+            if self.isPairedHigh(channel):
+                channel -= 1
             self.emit_note(channel, ctx)
         # AUDC, one register per channel (0x01, 0x03, 0x05, 0x07)
         elif register in (0x01, 0x03, 0x05, 0x07):
             channel = register >> 1
             self.control[channel] = data
+            if self.isPairedHigh(channel):
+                channel -= 1
             self.emit_note(channel, ctx)
-            self.writeVolume(channel, data & 0x0F, ctx)
+            volumeSource = channel + 1 if self.isPairedLow(channel) else channel # furnace quirkiness
+            self.writeVolume(volumeSource, data & 0x0F, ctx)
 
         # AUDCTL: clock select, 1.79 MHz channels, 16-bit channel pairs
         elif register == 0x08:
             self.audctl = data
+            for channel in range(len(self.control)): # Unsure if generalizable to dual chip
+                self.emit_note(channel, ctx)
             self.writeEffect(0, 0x11, self.audctl, ctx)
 
     def emit_note(self, channel: int, ctx: ContextManager):
         """Pokey needs BOTH AUDF and AUDC before a pitch means anything, and songs
         write them in either order, so this is called on every write to either."""
         control = self.control[channel]
+        if self.isPairedHigh(channel):
+            # Merged channel just acting as upper byte for the other.
+            return
         if (control & 0xA0) != 0xA0:
             ctx.debug.write(f"Pokey noise not currently supported, note was skipped!\n")
             return                          # noise not pitch
         if control & 0x10:
             return                          # just volume level (?)
-        phz = pokeyHz(self.freqs[channel], self.CLOCK_SPEED)
+
+        phz = pokeyHz(self.periodFor(channel), self.CLOCK_SPEED, *self.clockFor(channel))
         if phz > 0:
             self.writeNoteFromHz(channel, phz, ctx)

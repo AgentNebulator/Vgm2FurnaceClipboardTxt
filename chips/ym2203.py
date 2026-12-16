@@ -121,7 +121,8 @@ class YM2203(Chip):
             )
 
         hz = ssgHz(self.psg_freqs[ch], self.CLOCK_SPEED)
-        self.writeNoteFromHz(ch, hz, ctx, 4)
+        if (hz > 0):
+            self.writeNoteFromHz(ch, hz, ctx, 4)
 
     def set_ssg_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = (reg >> 3) + 3 + (dual*6)
@@ -148,7 +149,8 @@ class YM2203(Chip):
         instrument = ch if not dual else ch-2
 
         hz = fmHz(self.fm_freqs[ch], self.fm_block[ch], self.CLOCK_SPEED)
-        self.writeNoteFromHz(ch, hz, ctx, instrument)
+        if hz > 0:
+            self.writeNoteFromHz(ch, hz, ctx, instrument)
 
     def set_fm_instrument_param(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = reg & 0b00000011

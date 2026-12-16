@@ -27,6 +27,8 @@ NOTE_NAMES = [
     for n in ("C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-")
 ]
 
+BLANK_NOTE = "..."
+
 def hzToNoteName(hz) -> tuple[str, int]:
     # TODO: bruh this totally throws out the fine pitch, we gotta add that somewhere
     if hz > 0:
@@ -40,7 +42,7 @@ def hzToNoteName(hz) -> tuple[str, int]:
         noteIndex = min(noteIndex, len(NOTE_NAMES))
         return NOTE_NAMES[noteIndex - 1], furnaceDetune
 
-    return "...", 0  # blank initialized state
+    return BLANK_NOTE, 0  # blank initialized state
 
 
 def patternHeader(patternIndex: int):

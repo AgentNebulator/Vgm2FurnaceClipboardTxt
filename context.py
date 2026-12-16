@@ -2,7 +2,7 @@ import os
 
 from chips import CHIP_CLASSES, Cell
 from vgmtables import VGM_TO_FURNACE, CHIP_CLOCKS
-from furnacehelper import CLIPBOARD_STRING, CHANNEL_TEMPLATE, patternHeader
+from furnacehelper import CLIPBOARD_STRING, CHANNEL_TEMPLATE, patternHeader, BLANK_NOTE
 
 try:
     import gzip
@@ -87,9 +87,7 @@ class ContextManager():
         self.currentLine = self.lineTemplate
 
         self.rowNotes = {}  # notes already written in a current row
-        #self.droppedNotes: int = 0  # notes collided
         self.collisions: list[Cell] = []
-        #self.collisions: Counter[Cell] = Counter()
 
     def writeCell(self, channel: tuple[str, int], cell: Cell, value: str):
         # Add value (pitch or volume) to the current row at position "index"
@@ -111,7 +109,7 @@ class ContextManager():
         column, field = divmod(index, 12)
         if field == 0:
             oldValue = self.rowNotes.get(column, value)
-            if oldValue != value:
+            if oldValue != value and oldValue != BLANK_NOTE:
                 # self.droppedNotes += 1  # overwriting a different note
                 self.collisions.append(cell) # overwriting a different note
                 self.debug.write(f"WARNING: Overwrote {cell}: {oldValue} with {value}!\n")
