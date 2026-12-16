@@ -56,7 +56,6 @@ class Pokey(Chip):
             self.control[channel] = data
             self.emit_note(channel, ctx)
 
-            # waveform code, commented out because i couldn't tell if it worked
             waveforms = (
                 0b0000,
                 0b0010,
@@ -100,10 +99,10 @@ class Pokey(Chip):
         if control & 0b00010000:
             return                          # just volume level (?)
 
-        # if (control & 0b10100000) != 0b10100000:
-        #     ctx.debug.write(
-        #         "Pokey noise not currently supported, skipped note!\n")
-        #     return                          # noise not pitch
+        if (control & 0b10100000) != 0b10100000:
+            ctx.debug.write(
+                "Pokey noise not currently supported, skipped note!\n")
+            return                          # noise not pitch
 
         hz = pokeyHz(self.freqs[channel], self.CLOCK_SPEED)
         if hz > 0:
