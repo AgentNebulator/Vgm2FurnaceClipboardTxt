@@ -9,7 +9,7 @@ from collections import Counter
 
 from vgmtables import COMMAND_TO_CHIP, vgmOperandCount
 from context import ContextManager
-from furnacehelper import PATTERN_SIZE
+from furnacehelper import PATTERN_SIZE, FurnaceLine
 
 
 def parseArguments():
@@ -30,7 +30,7 @@ def parseArguments():
 
 
 def main():
-    global pokeyAudctl # not sure why this is here
+    global pokeyAudctl  # not sure why this is here
     arguments = parseArguments()
 
     if arguments.samples_per_row is not None:
@@ -131,13 +131,13 @@ def main():
                 rowInPattern = 0
                 context.writeNewPattern(patternIndex)
 
-            if context.currentLine == context.lineTemplate:
+            if context.currentLine.is_unchanged():
                 context.debug.write("Line written (unchanged).\n")
             else:
                 context.debug.write("Line written.\n")
 
-            context.output.write(context.currentLine+"\n")
-            context.currentLine = context.lineTemplate
+            context.output.write(context.currentLine.get_string()+"\n")
+            context.currentLine = FurnaceLine(context.totalChannels)
 
             context.rowNotes.clear()
             nextRowSample += SAMPLES_PER_ROW
@@ -157,7 +157,8 @@ def main():
 
     if context.collisions:
         collisionCounter = Counter(context.collisions)
-        print(f"{len(context.collisions)} writes collided and weren't included in the transcription.\nSpecifically:")
+        print(f"{len(context.collisions)
+                 } writes collided and weren't included in the transcription.\nSpecifically:")
         for key, value in collisionCounter.items():
             print(key, value)
         print(f"If this is noticeable in playback, try a smaller --samples-per-row.")

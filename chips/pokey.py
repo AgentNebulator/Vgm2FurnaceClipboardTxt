@@ -50,7 +50,7 @@ class Pokey(Chip):
         # AUDCTL: clock select, 1.79 MHz channels, 16-bit channel pairs
         elif register == 0x08:
             self.audctl = data
-            self.write(0, Cell.EFFECT, f"11{data:02x}", ctx)
+            self.place_effect(f"11{data:02x}", ctx)
 
     def emit_note(self, channel: int, ctx: ContextManager):
         """Pokey needs BOTH AUDF and AUDC before a pitch means anything, and songs
@@ -65,5 +65,6 @@ class Pokey(Chip):
         phz = pokeyHz(self.freqs[channel], self.CLOCK_SPEED)
         if phz > 0:
             noteName, detune = hzToNoteName(phz)
-            self.write(channel, Cell.NOTE, noteName+"00", ctx)
+            self.write(channel, Cell.NOTE, noteName, ctx)
+            self.write(channel, Cell.INSTRUMENT, "00", ctx)
             # self.write(channel, "effect", f"E5{detune:02X}", ctx)

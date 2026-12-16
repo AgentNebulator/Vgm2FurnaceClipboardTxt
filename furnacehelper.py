@@ -1,14 +1,8 @@
 import math
 from enum import Enum, auto
 
-class Cell(Enum):
-    """Which field to write"""
-    NOTE = auto()
-    INSTRUMENT = auto()
-    VOLUME = auto()
-    EFFECT = auto()
-
 # Documentation: https://github.com/tildearrow/furnace/blob/640c70db8f2b64b90b630b142c2ecc52aaa9f8ea/papers/clipboard-format.md?plain=1#L4
+
 
 # Maximum pattern size in Furnace
 PATTERN_SIZE: int = 256
@@ -20,13 +14,68 @@ INTERNAL_FORMAT_VERSION = 103
 # Define constants
 CLIPBOARD_STRING: str = f"org.tildearrow.furnace - Pattern Data ({
     INTERNAL_FORMAT_VERSION})"
-CHANNEL_TEMPLATE: str = "...........|"
 
 # Furnace note names
 NOTE_NAMES = [
     f"{n}{o}" for o in range(0, 10)
     for n in ("C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-")
 ]
+
+
+class Cell(Enum):
+    """Which field to write"""
+    NOTE = auto()
+    INSTRUMENT = auto()
+    VOLUME = auto()
+    EFFECT = auto()
+
+
+class FurnaceLine():
+    def __init__(self, channels: int):
+        self.template = {
+            Cell.NOTE: None,
+            Cell.INSTRUMENT: None,
+            Cell.VOLUME: None,
+            Cell.EFFECT: None,
+        }
+
+        self.channels = [self.template.copy() for i in range(channels)]
+
+    def __getitem__(self, key) -> str | None:
+        return self.channels[key]
+
+    def get(self, ch: int, cell: Cell) -> str | None:
+        return self[ch][cell]
+
+    def set(self, ch: int, cell: Cell, newCellValue: str):
+        """Please use this method instead of setting properties directly."""
+        match cell:
+            case Cell.NOTE:
+                assert len(newCellValue) == 3
+            case Cell.INSTRUMENT:
+                assert len(newCellValue) == 2
+            case Cell.VOLUME:
+                assert len(newCellValue) == 2
+            case Cell.EFFECT:
+                assert len(newCellValue) == 4
+
+        self[ch][cell] = newCellValue
+
+    def get_string(self) -> str:
+        output = ""
+        for channel in self.channels:
+            note = channel[Cell.NOTE] or "..."
+            inst = channel[Cell.INSTRUMENT] or ".."
+            vol = channel[Cell.VOLUME] or ".."
+            effect = channel[Cell.EFFECT] or "...."
+
+            output += f"{note}{inst}{vol}{effect}|"
+
+        return output
+
+    def is_unchanged(self) -> bool:
+        return self.channels == self.template
+
 
 def hzToNoteName(hz) -> tuple[str, int]:
     # TODO: bruh this totally throws out the fine pitch, we gotta add that somewhere

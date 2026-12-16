@@ -7,6 +7,7 @@ if TYPE_CHECKING:
     # jank way to avoid circular dependency
     from context import ContextManager
 
+
 def ssgHz(period, clock, divider=32):
     return 0 if period < 1 else clock / (divider * period)
 
@@ -17,8 +18,9 @@ def fmHz(fnum: int, block: int, clock: int) -> float:
 
 class YM2203(Chip):
     NAME = "YM2203"
+
     def __init__(self, clockSpeed: int, dualChip: bool):
-        super().__init__( clockSpeed, dualChip)
+        super().__init__(clockSpeed, dualChip)
 
         self.CHANNELS: int = 6 * (self.DUAL+1)
         # internal order differs from expected order
@@ -123,7 +125,8 @@ class YM2203(Chip):
 
         hz = ssgHz(self.psg_freqs[ch], self.CLOCK_SPEED)
         noteName, detune = hzToNoteName(hz)
-        self.write(ch, Cell.NOTE, noteName + "04", ctx)
+        self.write(ch, Cell.NOTE, noteName, ctx)
+        self.write(ch, Cell.INSTRUMENT, "04", ctx)
         # self.write(ch, "effect", f"E5{detune:02X}", ctx)
 
     def set_ssg_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
@@ -154,7 +157,8 @@ class YM2203(Chip):
 
         hz = fmHz(self.fm_freqs[ch], self.fm_block[ch], self.CLOCK_SPEED)
         noteName, detune = hzToNoteName(hz)
-        self.write(ch, Cell.NOTE, noteName + instrument, ctx)
+        self.write(ch, Cell.NOTE, noteName, ctx)
+        self.write(ch, Cell.INSTRUMENT, instrument, ctx)
 
         # TODO: The detuning is currently bugged because if a chip natively goes off pitch, this will
         # make it more extreme. Commenting out the effect now as a stopgap. Maybe wait to implement this
