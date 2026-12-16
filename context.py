@@ -2,7 +2,7 @@ import os
 
 from chips import CHIP_CLASSES, Cell
 from vgmtables import VGM_TO_FURNACE, CHIP_CLOCKS
-from furnacehelper import CLIPBOARD_STRING, CHANNEL_TEMPLATE, patternHeader, BLANK_NOTE
+from furnacehelper import CLIPBOARD_STRING, CHANNEL_TEMPLATE, patternHeader, isBlank
 
 try:
     import gzip
@@ -86,7 +86,7 @@ class ContextManager():
 
         self.currentLine = self.lineTemplate
 
-        self.rowNotes = {}  # notes already written in a current row
+        self.rowCells = {}  # notes already written in a current row
         self.collisions: list[Cell] = []
 
     def writeCell(self, channel: tuple[str, int], cell: Cell, value: str):
@@ -107,14 +107,11 @@ class ContextManager():
                 raise SystemExit(f"Invalid Furnace cell: {cell}")
 
         column, field = divmod(index, 12)
-        if field == 0:
-            oldValue = self.rowNotes.get(column, value)
-            if oldValue != value and oldValue != BLANK_NOTE:
-                # self.droppedNotes += 1  # overwriting a different note
-                self.collisions.append(cell) # overwriting a different note
-                self.debug.write(f"WARNING: Overwrote {cell}: {oldValue} with {value}!\n")
-                # TODO: would be nice to output the location of the overwriting
-            self.rowNotes[column] = value
+        oldValue = self.rowCells.get((column, field), value)
+        if oldValue != value and not isBlank(oldValue):
+            self.collisions.append(cell)
+            self.debug.write(f"WARNING: ch{column} overwrote {cell}: {oldValue} with {value}!\n")
+        self.rowCells[(column, field)] = value
 
         preview = self.lineTemplate[:index] + value + \
             self.lineTemplate[index + len(value):]

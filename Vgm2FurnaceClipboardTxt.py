@@ -139,7 +139,7 @@ def main():
             context.output.write(context.currentLine+"\n")
             context.currentLine = context.lineTemplate
 
-            context.rowNotes.clear()
+            context.rowCells.clear()
             nextRowSample += SAMPLES_PER_ROW
             rowInPattern += 1
 

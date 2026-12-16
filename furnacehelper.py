@@ -21,13 +21,21 @@ CLIPBOARD_STRING: str = f"org.tildearrow.furnace - Pattern Data ({
     DIV_ENGINE_VERSION})"
 CHANNEL_TEMPLATE: str = "...........|" # Can only store one effect...
 
+CHROMATIC_SCALE = "C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"
+
 # Furnace note names
 NOTE_NAMES = [
     f"{n}{o}" for o in range(0, 10)
-    for n in ("C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-")
+    for n in CHROMATIC_SCALE
 ]
 
 BLANK_NOTE = "..."
+
+def isBlank(string: str) -> bool:
+    for c in string:
+        if c != '.':
+            return False
+    return True
 
 def hzToNoteName(hz) -> tuple[str, int]:
     # TODO: bruh this totally throws out the fine pitch, we gotta add that somewhere
