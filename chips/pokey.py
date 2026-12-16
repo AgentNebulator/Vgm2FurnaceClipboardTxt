@@ -138,8 +138,7 @@ class Pokey(Chip):
                 self.audctl = data
             for channel in range(len(self.control)): # Unsure if generalizable to dual chip
                 self.emit_note(channel, ctx)
-            self.place_effect(
-                f"11{data:02X}", self.get_channel_range(dual), ctx)
+            self.place_effect(self.get_channel_range(dual), 0x11, data, ctx)
         else:
             ctx.debug.write("Unsupported register write!\n")
 

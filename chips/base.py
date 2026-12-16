@@ -1,10 +1,12 @@
 from __future__ import annotations
-from furnacehelper import hzToNoteName, Cell
+from furnacehelper import hzToNoteName, Cell, formatEffect
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
     from context import ContextManager
+
+
 
 
 class Chip:
@@ -55,12 +57,14 @@ class Chip:
         #  it doesn't handle original chip deviation from standard tuning
         # self.write(channel, "effect", f"E5{detune:02X}", ctx)
 
+
+
     def writeEffect(self, channel: int, effectName: int, effectParameter: int, ctx: ContextManager):
         if effectName < 0:
             raise SystemExit(f"{self.NAME} ch{channel}: effect ID {effectName:#x} out of range")
         if effectParameter < 0:
             raise SystemExit(f"{self.NAME} ch{channel}: effect parameter {effectParameter:#x} out of range")
-        self.write(channel, Cell.EFFECT, f"{effectName:02X}{effectParameter:02X}", ctx)
+        self.write(channel, Cell.EFFECT, formatEffect(effectName, effectParameter), ctx)
 
     def writeVolume(self, channel: int, volume: int, ctx: ContextManager):
         if volume < 0:
@@ -71,15 +75,27 @@ class Chip:
         self.write(channel, Cell.VOLUME, f"{volume:02X}", ctx)
 
 
-    # Sorry duplication! gonna untangle in a sec
-    def place_effect(self, value: str, channelRange: list[int], ctx: ContextManager) -> bool:
+    def place_effect(self, channelRange: list[int], effectName: int, effectParameter: int, ctx: ContextManager) -> bool:
+        # Returns True if it successfully placed the effect without a problem
+        # Returns False if it had to overwrite another effect
         ctx.debug.write(f"Attempting to place effect in one of {
-                        channelRange}\n")
+        channelRange}\n")
         for ch in channelRange:
-            if ctx.currentLine[ch][Cell.EFFECT] is None:
-                self.write(ch, Cell.EFFECT, value, ctx)
+            existingEffect = ctx.currentLine[ch][Cell.EFFECT]
+            if existingEffect is None:
+                self.writeEffect(ch, effectName, effectParameter, ctx)
                 return True
+            elif existingEffect == formatEffect(effectName, effectParameter):
+                # No need to do anything!
+                return True
+            elif existingEffect[0:2] == formatEffect(effectName, effectParameter)[0:2]:
+                # I don't know if this ever happens but if this is happening on the same row anyway
+                # it should probably consolidate
+                self.writeEffect(ch, effectName, effectParameter, ctx)
+                return False
 
         # collision unavoidable, put it in the last one
-        self.write(channelRange[-1], Cell.EFFECT, value, ctx)
+        self.writeEffect(channelRange[-1], effectName, effectParameter, ctx)
         return False
+
+
