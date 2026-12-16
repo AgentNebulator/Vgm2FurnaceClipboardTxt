@@ -25,7 +25,7 @@ def parseArguments():
     parser.add_argument("--debug", action="store_true",
                         help="also write a trace of every chip write and row boundary in a separate file")
     parser.add_argument("--samples-per-row", type=int,
-                        help="Samples to do per row. If a song has crazy arpeggios you may want it to be smaller (default 882 or 735 with pal)")
+                        help="Samples to store per row. If a song has crazy arpeggios you may want it to be smaller (default 882 or 735 with pal)")
     return parser.parse_args()
 
 
