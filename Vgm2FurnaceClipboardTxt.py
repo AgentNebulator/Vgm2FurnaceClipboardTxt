@@ -30,7 +30,6 @@ def parseArguments():
 
 
 def main():
-    global pokeyAudctl # not sure why this is here
     arguments = parseArguments()
 
     if arguments.samples_per_row is not None:

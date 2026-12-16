@@ -13,14 +13,13 @@ class Cell(Enum):
 # Maximum pattern size in Furnace
 PATTERN_SIZE: int = 256
 
-INTERNAL_FORMAT_VERSION = 103
-# TODO: should probably be updated to a current version
-# but should check to make sure nothing gets broken by that
+# This was originally 103 in the nitrofurano code
+DIV_ENGINE_VERSION = 260
 
 # Define constants
 CLIPBOARD_STRING: str = f"org.tildearrow.furnace - Pattern Data ({
-    INTERNAL_FORMAT_VERSION})"
-CHANNEL_TEMPLATE: str = "...........|"
+    DIV_ENGINE_VERSION})"
+CHANNEL_TEMPLATE: str = "...........|" # Can only store one effect...
 
 # Furnace note names
 NOTE_NAMES = [
@@ -33,7 +32,7 @@ def hzToNoteName(hz) -> tuple[str, int]:
     if hz > 0:
         # semitones relative to A4
         exactSemitones = 12 * (math.log(hz / 440) / math.log(2))
-        rawNoteValue = round(exactSemitones)
+        rawNoteValue: float = round(exactSemitones)
         rawDetune: float = exactSemitones - rawNoteValue  # -0.5 .. +0.5 semitones
         furnaceDetune: int = min(0xFF, round(0x80 + 0x7F * rawDetune))
         noteIndex = rawNoteValue + 58  # shift so index 1 == C-0; A-4 lands on 58

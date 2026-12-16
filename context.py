@@ -1,4 +1,5 @@
 import os
+
 from chips import CHIP_CLASSES, Cell
 from vgmtables import VGM_TO_FURNACE, CHIP_CLOCKS
 from furnacehelper import CLIPBOARD_STRING, CHANNEL_TEMPLATE, patternHeader
@@ -87,7 +88,7 @@ class ContextManager():
 
         self.rowNotes = {}  # notes already written in a current row
         #self.droppedNotes: int = 0  # notes collided
-        self.collisions: [Cell] = []
+        self.collisions: list[Cell] = []
         #self.collisions: Counter[Cell] = Counter()
 
     def writeCell(self, channel: tuple[str, int], cell: Cell, value: str):
@@ -156,7 +157,7 @@ def loadChips(rawClocks: dict[str, int]):
     return chipData
 
 
-def generateChannels(chips) -> tuple[dict[tuple[str, int], int], str]:
+def generateChannels(chips: dict[str, int]) -> tuple[dict[tuple[str, int], int], str]:
     lineTextTemplate: str = ""
 
     # one column per Furnace channel, chips laid out in a stable order
