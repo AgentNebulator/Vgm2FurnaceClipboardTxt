@@ -55,7 +55,7 @@ class Pokey(Chip):
         write them in either order, so this is called on every write to either."""
         control = self.control[channel]
         if (control & 0xA0) != 0xA0:
-            ctx.debug.write(f"Pokey noise not currently supported, skipped note!\n")
+            ctx.debug.write(f"Pokey noise not currently supported, note was skipped!\n")
             return                          # noise not pitch
         if control & 0x10:
             return                          # just volume level (?)

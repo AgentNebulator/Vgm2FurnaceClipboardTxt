@@ -25,9 +25,11 @@ class Chip:
     def write(self, channel: int, cell: Cell, data: str, ctx: ContextManager):
         match cell:
             case Cell.VOLUME:
-                assert len(data) == 2
+                if len(data) != 2:
+                    raise SystemExit(f"{self.NAME} ch{channel}: {cell} length {data:#x} is invalid (should be 2!")
             case Cell.EFFECT:
-                assert len(data) == 2 or len(data) == 4
+                if len(data) != 2 and len(data) != 4:
+                    raise SystemExit(f"{self.NAME} ch{channel}: {cell} length {data:#x} is invalid (should be 2 or 4!")
             case _:
                 pass
 
@@ -35,13 +37,20 @@ class Chip:
 
     def writeNoteFromHz(self, channel: int, hz: float, ctx: ContextManager, instrument = 0):
         noteName, detune = hzToNoteName(hz)
+        # Writes note plus instrument. Maybe change this logic later...
         self.write(channel, Cell.NOTE, f"{noteName}{instrument:02X}", ctx)
         # TODO: Detune is currently discarded cuz the math isn't correct yet...
         #  it doesn't handle original chip deviation from standard tuning
         # self.write(channel, "effect", f"E5{detune:02X}", ctx)
 
     def writeEffect(self, channel: int, effectName: int, effectParameter: int, ctx: ContextManager):
+        if effectName < 0:
+            raise SystemExit(f"{self.NAME} ch{channel}: effect ID {effectName:#x} out of range")
+        if effectParameter < 0:
+            raise SystemExit(f"{self.NAME} ch{channel}: effect parameter {effectParameter:#x} out of range")
         self.write(channel, Cell.EFFECT, f"{effectName:02X}{effectParameter:02X}", ctx)
 
     def writeVolume(self, channel: int, volume: int, ctx: ContextManager):
+        if volume < 0:
+            raise SystemExit(f"{self.NAME} ch{channel}: volume {volume:#x} out of range!")
         self.write(channel, Cell.VOLUME, f"{volume:02X}", ctx)
