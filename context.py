@@ -3,8 +3,7 @@ import os
 from chips import CHIP_CLASSES
 from chips.base import Chip
 from vgmtables import VGM_TO_FURNACE, CHIP_CLOCKS
-from furnacehelper import CLIPBOARD_STRING, CHANNEL_TEMPLATE, patternHeader, isBlank
-from furnacehelper import CLIPBOARD_STRING, patternHeader, FurnaceLine, Cell
+from furnacehelper import CLIPBOARD_STRING, patternHeader, FurnaceLine, Cell, isBlank
 
 try:
     import gzip
@@ -76,7 +75,7 @@ class ContextManager():
                 rawClocks[chipName] = rawClock
 
         self.chips = loadChips(rawClocks)
-        self.channelColumn, self.totalChannels = generateChannels(self.chips)
+        self.channelColumn, self.totalChannels = generateChannels(rawClocks)
 
         for chip in self.chips.values():
             if chip.DUAL:
@@ -89,34 +88,19 @@ class ContextManager():
 
         self.currentLine = FurnaceLine(self.totalChannels)
 
-        self.rowCells = {}  # notes already written in a current row
         self.collisions: list[Cell] = []
 
     def writeCell(self, channel: tuple[str, int], cell: Cell, value: str):
         # Add value (pitch or volume) to the current row at position "index"
         index = self.channelColumn[channel]
-        column, field = divmod(index, 12)
-        oldValue = self.rowCells.get((column, field), value)
-
-        match cell:
-            case Cell.NOTE:
-                pass
-            case Cell.INSTRUMENT:
-                index += 3
-            case Cell.VOLUME:
-                index += 5
-            case Cell.EFFECT:
-                # TODO: what about multiple effects?
-                index += 7
-            case _:
-                raise SystemExit(f"Invalid Furnace cell: {cell}")
+        oldValue = self.currentLine.get(index, cell) or ""
 
 
         if oldValue != value and not isBlank(oldValue):
             self.collisions.append(cell)
             self.debug.write(f"WARNING: Overwrote {cell}: {
                 oldValue} with {value}!\n")
-        self.rowCells[(column, field)] = value
+
 
         self.debug.write(self.currentLine.get_string() + "\n")
 
@@ -155,29 +139,27 @@ def loadChips(rawClocks: dict[str, int]) -> dict[str, Chip]:
     return chipData
 
 
-def generateChannels(chips: dict[str, Chip]) -> tuple[dict[tuple[str, int], int], int]:
-    columnsNumber: int = 0
-
+def generateChannels(rawClocks: dict[str, int]) -> tuple[dict[tuple[str, int], int], int]:
     # one column per Furnace channel, chips laid out in a stable order
     channelColumn: dict[tuple[str, int], int] = {}
     nextColumn: int = 0
-    for chipName, chip in sorted(chips.items(), key=lambda item: item[1]):
+    for chipName in sorted(rawClocks):
 
         furnaceChipInfo = VGM_TO_FURNACE.get(chipName)
         if furnaceChipInfo is None:
             print(f"{chipName} is not supported by Furnace! It will be skipped.")
             continue  # Furnace has no equivalent; it gets no columns
-        else:
-            furnaceEnum, furnaceId, channelCount = furnaceChipInfo
-            if chip.DUAL:
-                channelCount *= 2
 
-            for chipChannel in range(channelCount):
-                channelColumn[(chipName, chipChannel)] = nextColumn
-                nextColumn += 1
-            columnsNumber += channelCount
 
-    if columnsNumber == 0:
+        furnaceEnum, furnaceId, channelCount = furnaceChipInfo
+        if rawClocks[chipName] & 0x40000000:  # bit 30 marks a dual chip
+            channelCount *= 2
+
+        for chipChannel in range(channelCount):
+            channelColumn[(chipName, chipChannel)] = nextColumn
+            nextColumn += 1
+
+    if nextColumn == 0:
         raise SystemExit("None of these chips are supported by Furnace!")
 
-    return channelColumn, columnsNumber
+    return channelColumn, nextColumn

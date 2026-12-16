@@ -49,9 +49,9 @@ class FurnaceLine():
             Cell.EFFECT: None,
         }
 
-        self.channels = [self.template.copy() for i in range(channels)]
+        self.channels = [self.template.copy() for _ in range(channels)]
 
-    def __getitem__(self, key) -> str | None:
+    def __getitem__(self, key) -> dict[Cell, str | None]:
         return self.channels[key]
 
     def get(self, ch: int, cell: Cell) -> str | None:
@@ -84,7 +84,7 @@ class FurnaceLine():
         return output
 
     def is_unchanged(self) -> bool:
-        return self.channels == self.template
+        return all(channel == self.template for channel in self.channels)
 
 
 def hzToNoteName(hz) -> tuple[str, int]:
@@ -92,7 +92,7 @@ def hzToNoteName(hz) -> tuple[str, int]:
     if hz > 0:
         # semitones relative to A4
         exactSemitones = 12 * (math.log(hz / 440) / math.log(2))
-        rawNoteValue: float = round(exactSemitones)
+        rawNoteValue: int = round(exactSemitones)
         rawDetune: float = exactSemitones - rawNoteValue  # -0.5 .. +0.5 semitones
         furnaceDetune: int = min(0xFF, round(0x80 + 0x7F * rawDetune))
         noteIndex = rawNoteValue + 58  # shift so index 1 == C-0; A-4 lands on 58

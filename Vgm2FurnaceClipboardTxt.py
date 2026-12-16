@@ -148,7 +148,6 @@ def main():
             context.output.write(context.currentLine.get_string()+"\n")
             context.currentLine = FurnaceLine(context.totalChannels)
 
-            context.rowCells.clear()
             nextRowSample += SAMPLES_PER_ROW
             rowInPattern += 1
 

@@ -1,7 +1,6 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
 from chips.base import Chip
-from furnacehelper import hzToNoteName, Cell
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
