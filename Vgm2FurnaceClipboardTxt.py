@@ -171,7 +171,8 @@ def main():
                  } writes collided and weren't included in the transcription.\nSpecifically:")
         for key, value in collisionCounter.items():
             print(key, value)
-        print(f"If this is noticeable in playback, try a smaller --samples-per-row.")
+        print(f"If this is noticeable in playback, try a smaller --samples-per-row,\n"
+              f"or inspect the debug log to find the specific things to add in yourself.")
         # This includes detune so idk
 
     context.close()
