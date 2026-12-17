@@ -11,6 +11,7 @@ def ssgHz(period, clock, divider=32):
     return 0 if period < 1 else clock / (divider * period)
 
 
+# TODO: DEFINITELY BROKEN!
 def fmHz(fnum: int, block: int, clock: int) -> float:
     return fnum * (2 ** block) * (clock / 144) / (2 ** 20)
 
