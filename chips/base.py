@@ -115,7 +115,8 @@ class Chip:
         ctx.debug.write("-=- Instrument Info -=-\n\n")
 
         for i, inst in enumerate(instruments):
-            filepath = f"{ctx.instrument_dir}/{self.NAME}_{i}.fui"
+            filepath = f"{
+                ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{i:02}.fui"
             ctx.debug.write(f"Channel: {i}")
             data = inst.get_instrument_data(ctx)
 
