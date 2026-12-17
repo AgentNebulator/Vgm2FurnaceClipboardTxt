@@ -14,13 +14,11 @@ class Chip:
 
     NAME: str # name of the chip
 
-    BASE_CHANNELS: int # channels of a single chip
-
-    CHANNELS: int  # total channels. will be different from base channels if it's a dual chip
-
-    def __init__(self, clockSpeed: int, dualChip: bool):
+    def __init__(self, clockSpeed: int, base_channels: int, dualChip: bool):
         self.CLOCK_SPEED: int = clockSpeed
-        self.DUAL: bool = dualChip
+        self.DUAL: bool = dualChip  # if it's a dual chip
+        self.BASE_CHANNELS: int = base_channels # channels of a single chip
+        self.CHANNELS: int = self.BASE_CHANNELS * (self.DUAL+1)
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         raise NotImplementedError(
@@ -34,16 +32,6 @@ class Chip:
         return [c for c in range(dualChannels, self.BASE_CHANNELS+dualChannels)]
 
     def write(self, channel: int, cell: Cell, data: str, ctx: ContextManager):
-        match cell:
-            case Cell.VOLUME:
-                if len(data) != 2:
-                    raise SystemExit(f"{self.NAME} ch{channel}: {cell} length {len(data):#x} is invalid (should be 2!")
-            case Cell.EFFECT:
-                if len(data) != 2 and len(data) != 4:
-                    raise SystemExit(f"{self.NAME} ch{channel}: {cell} length {len(data):#x} is invalid (should be 2 or 4!")
-            case _:
-                pass
-
         ctx.writeCell((self.NAME, channel), cell, data)
 
     def writeNoteFromHz(self, channel: int, hz: float, ctx: ContextManager, instrument = -1):

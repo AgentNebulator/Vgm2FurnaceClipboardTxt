@@ -19,10 +19,8 @@ class YM2203(Chip):
     NAME = "YM2203"
 
     def __init__(self, clockSpeed: int, dualChip: bool):
-        super().__init__(clockSpeed, dualChip)
+        super().__init__(clockSpeed, 6, dualChip)
 
-        self.BASE_CHANNELS: int = 6
-        self.CHANNELS: int = 6 * (self.DUAL+1)
         # internal order differs from expected order
         self.OPERATORS: list[int] = [0, 2, 1, 3]
 
