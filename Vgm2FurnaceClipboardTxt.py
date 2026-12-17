@@ -53,7 +53,9 @@ def main():
     if not debug:
         debugPath = ""
 
-    context = ContextManager(inputPath, outputPath, debugPath)
+    instDir: str = os.path.splitext(outputPath)[0] + "_instruments"
+
+    context = ContextManager(inputPath, outputPath, debugPath, instDir)
 
     # skip to values
     context.input.seek(0)
@@ -79,6 +81,10 @@ def main():
     while True:
         # TODO: Split this into two loops, one for making a collection of FurnaceLines,
         #  the second to actually print them. This will enable multi-column effects!
+        #  (If I understand this correctly, this also makes ext 3ch mode viable on YM2203.)
+
+        context.debug.write("---\n")
+
         commandBytes: bytes = context.input.read(1)
 
         if commandBytes == b"":  # If the file ended, we're done.
@@ -165,11 +171,10 @@ def main():
         print(warning)
         context.debug.write(f"{warning}\n")
 
-    if context.collisions:
-        collisionCounter = Counter(context.collisions)
-        print(f"{len(context.collisions)
-                 } writes collided and weren't included in the transcription.\nSpecifically:")
-        for key, value in collisionCounter.items():
+    totalCollisions = sum(context.collisions.values())
+    if totalCollisions:
+        print(f"{totalCollisions} writes collided and weren't included in the transcription.\nSpecifically:")
+        for key, value in context.collisions.items():
             print(key, value)
         print(f"If this is noticeable in playback, try a smaller --samples-per-row,\n"
               f"or inspect the debug log to find the specific things to add in yourself.")
