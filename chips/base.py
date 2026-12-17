@@ -8,13 +8,20 @@ if TYPE_CHECKING:
     from context import ContextManager
 
 
+class Instrument:
+    def get_instrument_data(self, ctx: ContextManager) -> bytearray:
+        raise NotImplementedError(
+            f"{type(self).__name__} has no get_instrument_data yet")
+
+
 class Chip:
     """Common interface for all the chip handlers."""
 
     Cell = Cell
 
     NAME: str  # name of the chip
-    INSTRUMENT_OUTPUT: bool = False  # whether the chip makes .fui files
+    INSTRUMENT_OUTPUT: bool = False    # whether the chip makes .fui files
+    WRITTEN_INSTRUMENTS: bool = False  # whether the chip has already made .fui files
 
     def __init__(self, clock_speed: int, base_channels: int, dual_chip: bool):
         self.CLOCK_SPEED: int = clock_speed
@@ -96,12 +103,21 @@ class Chip:
         self.writeEffect(channelRange[-1], effectName, effectParameter, ctx)
         return False
 
-    def write_instrument_file(self, num: int, data: bytearray, ctx: ContextManager):
-        filepath = f"{ctx.instrument_dir}/{self.NAME}_{num}.fui"
+    def write_instrument_files(self, instruments: list[Instrument], ctx: ContextManager):
+        ctx.debug.write("-=- Instrument Info -=-\n\n")
 
-        # overwrite previous instruments
-        if os.path.exists(filepath):
-            os.remove(filepath)
+        for i, inst in enumerate(instruments):
+            filepath = f"{ctx.instrument_dir}/{self.NAME}_{i}.fui"
+            ctx.debug.write(f"Channel: {i}")
+            data = inst.get_instrument_data(ctx)
 
-        with open(filepath, 'wb') as ifile:
-            ifile.write(data)
+            # overwrite previous instruments
+            if os.path.exists(filepath):
+                os.remove(filepath)
+
+            with open(filepath, 'wb') as ifile:
+                ifile.write(data)
+
+        ctx.debug.write("-=- End Instrument Info -=-\n")
+
+        self.WRITTEN_INSTRUMENTS = True

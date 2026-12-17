@@ -1,6 +1,6 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
-from chips.base import Chip
+from chips.base import Chip, Instrument
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
@@ -15,10 +15,103 @@ def fmHz(fnum: int, block: int, clock: int) -> float:
     return fnum * (2 ** block) * (clock / 144) / (2 ** 20)
 
 
+# internal order differs from expected order
+OPERATOR_INDEXES: list[int] = [0, 2, 1, 3]
+
+
 # Main sources:
 # https://dn720006.ca.archive.org/0/items/bitsavers_yamahaYM22_3373139/YM2203_198911.pdf
 # https://github.com/tildearrow/furnace/blob/master/doc/7-systems/ym2203.md
 # https://github.com/tildearrow/furnace/blob/master/doc/4-instrument/fm-opn.md
+
+class OPNInstrument(Instrument):
+    def __init__(self):
+        self.detune = [0, 0, 0, 0]
+        self.multiplier = [0, 0, 0, 0]
+        self.total_level = [0, 0, 0, 0]
+        self.key_scale = [0, 0, 0, 0]
+        self.attack = [0, 0, 0, 0]
+        self.decay = [0, 0, 0, 0]
+        self.sustain = [0, 0, 0, 0]  # this is also called "decay 2" or "D2"
+        self.sustain_level = [0, 0, 0, 0]
+        self.release = [0, 0, 0, 0]
+        self.ssg_envelope = [0, 0, 0, 0]
+
+        self.feedback = 0
+        self.algorithm = 0
+
+    def get_instrument_data(self, ctx: ContextManager) -> bytearray:
+        # SOURCE: https://github.com/tildearrow/furnace/blob/master/papers/newIns.md
+        # and manual experimentation to determine what parameters are on YM2203
+        # this could be more efficient but i wanted it to be readable
+
+        data = bytearray(12+37)    # size of header + fm feature
+
+        data[0:4] = b"FINS"        # format magic
+        data[4:6] = [0xE8, 0x0]    # version (232)
+        data[6:8] = [0x1, 0x0]     # type (1, FM)
+        data[8:10] = b"FM"         # feature code
+        data[10:12] = [0x25, 0x0]  # remaining length (37 bytes)
+        # upper bits all ops enabled, lower bits 4 ops
+        data[0] = 0b1111_0100
+        # |x| ALG |x| FB  |
+        data[1] = (self.algorithm << 4) + self.feedback
+        # buncha stuff not on the YM2203
+        data[2:5] = [0x0, 0x0, 0x0]
+
+        ctx.debug.writelines([
+            f"Feedback: {self.feedback}\n",
+            f"Algorithm: {self.algorithm}\n",
+        ])
+
+        offset = 17
+        op_block = 8
+        for op in OPERATOR_INDEXES:
+            index = offset + (op * op_block)
+            # |r| D T |  MULT |
+            # r is not on the YM2203 that i can tell
+            data[index] = (self.detune[op] << 4) + self.multiplier[op]
+            # |s|     T L     |
+            # s also not on YM2203
+            data[index+1] = self.total_level[op]
+            # |R S|v|   A R   |
+            # RS is key scale, v not on YM2203
+            data[index+2] = (self.key_scale[op] << 6) + self.attack[op]
+            # |A|KSL|   D R   |
+            # A is AM, it's in the editor but does nothing on YM2203
+            data[index+3] = self.decay[op]
+            # |e|KVS|   D2R   |
+            # KVS was always 10 from my testing
+            data[index+4] = 0b0100_0000 + self.sustain[op]
+            # |  S L  |  R R  |
+            data[index+5] = (self.sustain_level[op] << 4) + self.release[op]
+            # |  DVB  |  SSG  |
+            data[index+6] = self.ssg_envelope[op]
+            # | DAM |DT2| W S |
+            # none of these on the YM2203
+            data[index+7] = 0x0
+
+            # debug output
+            env_active: bool = self.ssg_envelope[op] >= 8
+            env_mode: int = max(self.ssg_envelope[op]-8, 0)
+
+            ctx.debug.writelines([
+                f"Operator {op+1}\n",
+                f"> Total level: {self.total_level[op]}\n",
+                f"> SSG envelope: {env_active}, mode {env_mode}\n",
+                f"> Attack: {self.attack[op]}\n",
+                f"> Decay: {self.decay[op]}\n",
+                f"> Sustain level: {self.sustain_level[op]}\n",
+                f"> Sustain: {self.sustain[op]}\n",
+                f"> Release: {self.release[op]}\n",
+                f"> Detune: {self.detune[op]-3}\n",
+                f"> Multiplier: {self.multiplier[op]}\n",
+                f"> Key scale: {self.key_scale[op]}\n",
+                "\n",
+            ])
+
+        return data
+
 
 class YM2203(Chip):
     NAME = "YM2203"
@@ -26,9 +119,6 @@ class YM2203(Chip):
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 6, dualChip)
-
-        # internal order differs from expected order
-        self.OPERATORS: list[int] = [0, 2, 1, 3]
 
         self.psg_freqs: list[int] = [0] * self.CHANNELS
         self.psg_vols: list[int] = [0] * self.CHANNELS
@@ -39,30 +129,9 @@ class YM2203(Chip):
         self.fm_block: list[int] = [0] * self.CHANNELS
         self.fm_freqs: list[int] = [0] * self.CHANNELS
 
-        self.fmi_detune: list[[int, int, int, int]] = [
-            [0, 0, 0, 0]] * self.CHANNELS
-        self.fmi_multiple: list[[int, int, int, int]] = [
-            [0, 0, 0, 0]] * self.CHANNELS
-        self.fmi_total_level: list[[int, int, int, int]] = [
-            [0, 0, 0, 0]] * self.CHANNELS
-        self.fmi_key_scale: list[[int, int, int, int]] = [
-            [0, 0, 0, 0]] * self.CHANNELS
-        self.fmi_attack: list[[int, int, int, int]] = [
-            [0, 0, 0, 0]] * self.CHANNELS
-        self.fmi_decay: list[[int, int, int, int]] = [
-            [0, 0, 0, 0]] * self.CHANNELS
-        self.fmi_sustain: list[[int, int, int, int]] = [
-            [0, 0, 0, 0]] * self.CHANNELS
-        self.fmi_sustain_level: list[[int, int, int, int]] = [
-            [0, 0, 0, 0]] * self.CHANNELS
-        self.fmi_release: list[[int, int, int, int]] = [
-            [0, 0, 0, 0]] * self.CHANNELS
-        self.fmi_ssg_envelope: list[[int, int, int, int]] = [
-            [0, 0, 0, 0]] * self.CHANNELS
-        self.fmi_feedback: list[int] = [0] * self.CHANNELS
-        self.fmi_algorithm: list[int] = [0] * self.CHANNELS
-
-        self.shown_instruments = False
+        self.fm_channels = [0, 1, 2] + ([6, 7, 8] if self.DUAL else [])
+        self.fm_instruments: list[OPNInstrument] = [
+            OPNInstrument() for _ in self.fm_channels]
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         register = operands[0]
@@ -124,10 +193,10 @@ class YM2203(Chip):
 
             # frequencies, fm channels
             case _ if 0xA0 <= register <= 0xA6:
-                if not self.shown_instruments:
-                    self.print_fm_instruments(ctx)
-                    for ch in range(3):
-                        self.gen_furnace_instrument(ch, ctx)
+                # write on the first note set
+                if not self.WRITTEN_INSTRUMENTS:
+                    self.write_instrument_files(self.fm_instruments, ctx)
+
                 self.set_fm_freq(register, data, dual, ctx)
 
             case _ if 0xA8 <= register <= 0xAE:
@@ -186,7 +255,7 @@ class YM2203(Chip):
 
     def set_fm_instrument_param(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = reg & 0b00000011
-        op = self.OPERATORS[(reg & 0b00001100) >> 2]
+        op = OPERATOR_INDEXES[(reg & 0b00001100) >> 2]
         param = (reg & 0xF0) >> 4
 
         # no newline is intentional! i add more to the line later
@@ -195,143 +264,56 @@ class YM2203(Chip):
         match param:
             case 0x3:  # detune and multiplier
                 detune = (data & 0b01110000) >> 4
-                multiple = (data & 0b00001111)
-                self.fmi_detune[ch][op] = detune
-                self.fmi_multiple[ch][op] = multiple
+                multiplier = (data & 0b00001111)
+                self.fm_instruments[ch].detune[op] = detune
+                self.fm_instruments[ch].multiplier[op] = multiplier
 
-                ctx.debug.write(f"{detune=}, {multiple=}\n")
+                ctx.debug.write(f"{detune=}, {multiplier=}\n")
 
             case 0x4:  # total level
                 total_level = (data & 0b01111111)
-                self.fmi_total_level[ch][op] = total_level
+                self.fm_instruments[ch].total_level[op] = total_level
 
                 ctx.debug.write(f"{total_level=}\n")
             case 0x5:  # key scale and attack
                 key_scale = (data & 0b11000000) >> 6
                 attack = data & 0b00011111
 
-                self.fmi_key_scale[ch][op] = key_scale
-                self.fmi_attack[ch][op] = attack
+                self.fm_instruments[ch].key_scale[op] = key_scale
+                self.fm_instruments[ch].attack[op] = attack
 
                 ctx.debug.write(f"{key_scale=}, {attack=}\n")
             case 0x6:  # decay
                 decay = data & 0b00011111
 
-                self.fmi_decay[ch][op] = decay
+                self.fm_instruments[ch].decay[op] = decay
 
                 ctx.debug.write(f"{decay=}\n")
             case 0x7:  # sustain
                 sustain = data & 0b00011111
 
-                self.fmi_sustain[ch][op] = sustain
+                self.fm_instruments[ch].sustain[op] = sustain
 
                 ctx.debug.write(f"{sustain=}\n")
             case 0x8:  # sustain level and release
                 sustain_level = (data & 0b11110000) >> 4
                 release = data & 0b00001111
 
-                self.fmi_sustain_level[ch][op] = sustain_level
-                self.fmi_release[ch][op] = release
+                self.fm_instruments[ch].sustain_level[op] = sustain_level
+                self.fm_instruments[ch].release[op] = release
 
                 ctx.debug.write(f"{sustain_level=}, {release=}\n")
             case 0x9:  # ssg envelope
                 ssg_envelope = data & 0b00001111
 
-                self.fmi_ssg_envelope[ch][op] = ssg_envelope
+                self.fm_instruments[ch].ssg_envelope[op] = ssg_envelope
 
                 ctx.debug.write(f"{ssg_envelope=}\n")
             case 0xA:  # feedback and algorithm (applies to all operators)
                 feedback = (data & 0b000111000) >> 3
                 algorithm = data & 0b00000111
 
-                self.fmi_feedback[ch] = feedback
-                self.fmi_algorithm[ch] = algorithm
+                self.fm_instruments[ch].feedback = feedback
+                self.fm_instruments[ch].algorithm = algorithm
 
                 ctx.debug.write(f"{feedback=}, {algorithm=}\n")
-
-    def gen_furnace_instrument(self, ch: int, ctx: ContextManager):
-        # SOURCE: https://github.com/tildearrow/furnace/blob/master/papers/newIns.md
-        # and manual experimentation to determine what parameters are on YM2203
-        # this could be more efficient but i wanted it to be readable
-
-        file_data = bytearray(12+37)    # size of header + fm
-        file_data[0:4] = b"FINS"        # format magic
-        file_data[4:6] = [0xE8, 0x0]    # version (232)
-        file_data[6:8] = [0x1, 0x0]     # type (1, FM)
-        file_data[8:10] = b"FM"         # feature code
-        file_data[10:12] = [0x25, 0x0]  # remaining length (37 bytes)
-
-        # upper bits all ops enabled, lower bits 4 ops
-        file_data[12] = 0b1111_0100
-        # |x| ALG |x| FB  |
-        file_data[13] = (self.fmi_algorithm[ch] << 4) + self.fmi_feedback[ch]
-        # buncha stuff not on the YM2203
-        file_data[14:17] = [0x0, 0x0, 0x0]
-
-        offset = 17
-        op_block = 8
-        for op in self.OPERATORS:
-            index = offset + (op * op_block)
-            # |r| D T |  MULT |
-            # r is not on the YM2203 that i can tell
-            file_data[index] = (self.fmi_detune[ch][op] <<
-                                4) + self.fmi_multiple[ch][op]
-            # |s|     T L     |
-            # s also not on YM2203
-            file_data[index+1] = self.fmi_total_level[ch][op]
-            # |R S|v|   A R   |
-            # RS is key scale, v not on YM2203
-            file_data[index+2] = (self.fmi_key_scale[ch]
-                                  [op] << 6) + self.fmi_attack[ch][op]
-            # |A|KSL|   D R   |
-            # A is AM, it's in the editor but does nothing on YM2203
-            file_data[index+3] = self.fmi_decay[ch][op]
-            # |e|KVS|   D2R   |
-            # KVS was always 10 from my testing
-            file_data[index+4] = 0b0100_0000 + self.fmi_sustain[ch][op]
-            # |  S L  |  R R  |
-            file_data[index+5] = (self.fmi_sustain_level[ch]
-                                  [op] << 4) + self.fmi_release[ch][op]
-            # |  DVB  |  SSG  |
-            file_data[index+6] = self.fmi_ssg_envelope[ch][op]
-            # | DAM |DT2| W S |
-            # none of these on the YM2203
-            file_data[index+7] = 0x0
-
-        self.write_instrument_file(ch, file_data, ctx)
-
-    def print_fm_instruments(self, ctx: ContextManager):
-        channels = [0, 1, 2]
-        if self.DUAL:
-            channels += [6, 7, 8]
-
-        ctx.debug.write("-=- Instrument Info -=-\n\n")
-
-        for ch in channels:
-            ctx.debug.writelines([
-                f"Channel {ch}:\n",
-                f"Feedback: {self.fmi_feedback[ch]}\n",
-                f"Algorithm: {self.fmi_algorithm[ch]}\n",
-            ])
-            for op in range(4):
-                env_active: bool = self.fmi_ssg_envelope[ch][op] >= 8
-                env_mode: int = max(self.fmi_ssg_envelope[ch][op]-8, 0)
-
-                ctx.debug.writelines([
-                    f"Operator {op+1}\n",
-                    f"> Total level: {self.fmi_total_level[ch][op]}\n",
-                    f"> SSG envelope: {env_active}, mode {env_mode}\n",
-                    f"> Attack: {self.fmi_attack[ch][op]}\n",
-                    f"> Decay: {self.fmi_decay[ch][op]}\n",
-                    f"> Sustain level: {self.fmi_sustain_level[ch][op]}\n",
-                    f"> Sustain: {self.fmi_sustain[ch][op]}\n",
-                    f"> Release: {self.fmi_release[ch][op]}\n",
-                    f"> Detune: {self.fmi_detune[ch][op]-3}\n",
-                    f"> Multiplier: {self.fmi_multiple[ch][op]}\n",
-                    f"> Key scale: {self.fmi_key_scale[ch][op]}\n",
-                    "\n",
-                ])
-
-            ctx.debug.write("-=- End Instrument Info -=-\n")
-
-        self.shown_instruments = True
