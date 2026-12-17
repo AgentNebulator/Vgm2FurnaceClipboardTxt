@@ -12,7 +12,7 @@ except ImportError:
 
 
 class ContextManager():
-    def __init__(self, inputPath: str, outputPath: str, debugPath: str):
+    def __init__(self, inputPath: str, outputPath: str, debugPath: str, instDir: str):
         self.using_vgz = (gzip is not None) and inputPath.endswith(".vgz")
 
         # this ensures gzip is present
@@ -34,6 +34,9 @@ class ContextManager():
             if debugPath
             else open(os.devnull, "w")
         )
+
+        # the chips will handle this
+        self.instrument_dir = instDir
 
         self.headers = self.input.read(256)
 
@@ -83,6 +86,8 @@ class ContextManager():
                     f"It looks like {chip.NAME} is a dual-chip! "
                     f"Support is preliminary, so there might be bugs."
                 )
+            if chip.INSTRUMENT_OUTPUT and not os.path.exists(instDir):
+                os.mkdir(instDir)
 
         self.totalSamples = int.from_bytes(self.headers[0x18:0x1C], "little")
 
@@ -95,12 +100,10 @@ class ContextManager():
         index = self.channelColumn[channel]
         oldValue = self.currentLine.get(index, cell) or ""
 
-
         if oldValue != value and not isBlank(oldValue):
             self.collisions.append(cell)
             self.debug.write(f"WARNING: Overwrote {cell}: {
                 oldValue} with {value}!\n")
-
 
         self.debug.write(self.currentLine.get_string() + "\n")
 
@@ -149,7 +152,6 @@ def generateChannels(rawClocks: dict[str, int]) -> tuple[dict[tuple[str, int], i
         if furnaceChipInfo is None:
             print(f"{chipName} is not supported by Furnace! It will be skipped.")
             continue  # Furnace has no equivalent; it gets no columns
-
 
         furnaceEnum, furnaceId, channelCount = furnaceChipInfo
         if rawClocks[chipName] & 0x40000000:  # bit 30 marks a dual chip

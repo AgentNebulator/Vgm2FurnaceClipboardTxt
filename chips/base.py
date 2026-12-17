@@ -1,4 +1,5 @@
 from __future__ import annotations
+import os
 from furnacehelper import hzToNoteName, Cell, formatEffect
 from typing import TYPE_CHECKING
 
@@ -12,12 +13,13 @@ class Chip:
 
     Cell = Cell
 
-    NAME: str # name of the chip
+    NAME: str  # name of the chip
+    INSTRUMENT_OUTPUT: bool = False  # whether the chip makes .fui files
 
-    def __init__(self, clockSpeed: int, base_channels: int, dualChip: bool):
-        self.CLOCK_SPEED: int = clockSpeed
-        self.DUAL: bool = dualChip  # if it's a dual chip
-        self.BASE_CHANNELS: int = base_channels # channels of a single chip
+    def __init__(self, clock_speed: int, base_channels: int, dual_chip: bool):
+        self.CLOCK_SPEED: int = clock_speed
+        self.DUAL: bool = dual_chip  # if it's a dual chip
+        self.BASE_CHANNELS: int = base_channels  # channels of a single chip
         self.CHANNELS: int = self.BASE_CHANNELS * (self.DUAL+1)
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
@@ -34,7 +36,7 @@ class Chip:
     def write(self, channel: int, cell: Cell, data: str, ctx: ContextManager):
         ctx.writeCell((self.NAME, channel), cell, data)
 
-    def writeNoteFromHz(self, channel: int, hz: float, ctx: ContextManager, instrument = -1):
+    def writeNoteFromHz(self, channel: int, hz: float, ctx: ContextManager, instrument=-1):
         noteName, detune = hzToNoteName(hz)
         # Writes note plus instrument. Maybe change this logic later...
         self.write(channel, Cell.NOTE, f"{noteName}", ctx)
@@ -50,7 +52,8 @@ class Chip:
         # TODO: It would be really cool if this and the effect writer could see when another
         #  write would be redundant by seeing which effects persist between notes
         if volume < 0:
-            raise SystemExit(f"{self.NAME} ch{channel}: volume {volume:#x} out of range!")
+            raise SystemExit(f"{self.NAME} ch{channel}: volume {
+                             volume:#x} out of range!")
         elif volume == 0:
             # TODO: This inflates the collision count for some reason idk how to make it ignore that
             self.write(channel, Cell.NOTE, "OFF", ctx)
@@ -59,10 +62,13 @@ class Chip:
     def writeEffect(self, channel: int, effectName: int, effectParameter: int, ctx: ContextManager):
         # Places an effect in a slot
         if effectName < 0:
-            raise SystemExit(f"{self.NAME} ch{channel}: effect ID {effectName:#x} out of range")
+            raise SystemExit(f"{self.NAME} ch{channel}: effect ID {
+                             effectName:#x} out of range")
         if effectParameter < 0:
-            raise SystemExit(f"{self.NAME} ch{channel}: effect parameter {effectParameter:#x} out of range")
-        self.write(channel, Cell.EFFECT, formatEffect(effectName, effectParameter), ctx)
+            raise SystemExit(f"{self.NAME} ch{channel}: effect parameter {
+                             effectParameter:#x} out of range")
+        self.write(channel, Cell.EFFECT, formatEffect(
+            effectName, effectParameter), ctx)
 
     def place_effect(self, channelRange: list[int], effectName: int, effectParameter: int, ctx: ContextManager) -> bool:
         # Tries to place an effect in a range of channels,
@@ -71,7 +77,7 @@ class Chip:
         # Returns True if it successfully placed the effect without a problem
         # Returns False if it had to overwrite another effect
         ctx.debug.write(f"Attempting to place effect in one of {
-        channelRange}\n")
+            channelRange}\n")
         for ch in channelRange:
             existingEffect = ctx.currentLine[ch][Cell.EFFECT]
             if existingEffect is None:
@@ -90,4 +96,12 @@ class Chip:
         self.writeEffect(channelRange[-1], effectName, effectParameter, ctx)
         return False
 
+    def write_instrument_file(self, num: int, data: bytearray, ctx: ContextManager):
+        filepath = f"{ctx.instrument_dir}/{self.NAME}_{num}.fui"
 
+        # overwrite previous instruments
+        if os.path.exists(filepath):
+            os.remove(filepath)
+
+        with open(filepath, 'wb') as ifile:
+            ifile.write(data)

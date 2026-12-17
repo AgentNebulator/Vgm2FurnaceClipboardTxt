@@ -22,6 +22,7 @@ def fmHz(fnum: int, block: int, clock: int) -> float:
 
 class YM2203(Chip):
     NAME = "YM2203"
+    INSTRUMENT_OUTPUT = True
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 6, dualChip)
@@ -61,7 +62,7 @@ class YM2203(Chip):
         self.fmi_feedback: list[int] = [0] * self.CHANNELS
         self.fmi_algorithm: list[int] = [0] * self.CHANNELS
 
-        self.shown_instruments: bool = False
+        self.shown_instruments = False
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         register = operands[0]
@@ -125,6 +126,8 @@ class YM2203(Chip):
             case _ if 0xA0 <= register <= 0xA6:
                 if not self.shown_instruments:
                     self.print_fm_instruments(ctx)
+                    for ch in range(3):
+                        self.gen_furnace_instrument(ch, ctx)
                 self.set_fm_freq(register, data, dual, ctx)
 
             case _ if 0xA8 <= register <= 0xAE:
@@ -238,7 +241,7 @@ class YM2203(Chip):
 
                 ctx.debug.write(f"{ssg_envelope=}\n")
             case 0xA:  # feedback and algorithm (applies to all operators)
-                feedback = (data & 0b001111000) >> 3
+                feedback = (data & 0b000111000) >> 3
                 algorithm = data & 0b00000111
 
                 self.fmi_feedback[ch] = feedback
@@ -246,7 +249,57 @@ class YM2203(Chip):
 
                 ctx.debug.write(f"{feedback=}, {algorithm=}\n")
 
-    # TODO: make these furnace files instead of printing to debug
+    def gen_furnace_instrument(self, ch: int, ctx: ContextManager):
+        # SOURCE: https://github.com/tildearrow/furnace/blob/master/papers/newIns.md
+        # and manual experimentation to determine what parameters are on YM2203
+        # this could be more efficient but i wanted it to be readable
+
+        file_data = bytearray(12+37)    # size of header + fm
+        file_data[0:4] = b"FINS"        # format magic
+        file_data[4:6] = [0xE8, 0x0]    # version (232)
+        file_data[6:8] = [0x1, 0x0]     # type (1, FM)
+        file_data[8:10] = b"FM"         # feature code
+        file_data[10:12] = [0x25, 0x0]  # remaining length (37 bytes)
+
+        # upper bits all ops enabled, lower bits 4 ops
+        file_data[12] = 0b1111_0100
+        # |x| ALG |x| FB  |
+        file_data[13] = (self.fmi_algorithm[ch] << 4) + self.fmi_feedback[ch]
+        # buncha stuff not on the YM2203
+        file_data[14:17] = [0x0, 0x0, 0x0]
+
+        offset = 17
+        op_block = 8
+        for op in self.OPERATORS:
+            index = offset + (op * op_block)
+            # |r| D T |  MULT |
+            # r is not on the YM2203 that i can tell
+            file_data[index] = (self.fmi_detune[ch][op] <<
+                                4) + self.fmi_multiple[ch][op]
+            # |s|     T L     |
+            # s also not on YM2203
+            file_data[index+1] = self.fmi_total_level[ch][op]
+            # |R S|v|   A R   |
+            # RS is key scale, v not on YM2203
+            file_data[index+2] = (self.fmi_key_scale[ch]
+                                  [op] << 6) + self.fmi_attack[ch][op]
+            # |A|KSL|   D R   |
+            # A is AM, it's in the editor but does nothing on YM2203
+            file_data[index+3] = self.fmi_decay[ch][op]
+            # |e|KVS|   D2R   |
+            # KVS was always 10 from my testing
+            file_data[index+4] = 0b0100_0000 + self.fmi_sustain[ch][op]
+            # |  S L  |  R R  |
+            file_data[index+5] = (self.fmi_sustain_level[ch]
+                                  [op] << 4) + self.fmi_release[ch][op]
+            # |  DVB  |  SSG  |
+            file_data[index+6] = self.fmi_ssg_envelope[ch][op]
+            # | DAM |DT2| W S |
+            # none of these on the YM2203
+            file_data[index+7] = 0x0
+
+        self.write_instrument_file(ch, file_data, ctx)
+
     def print_fm_instruments(self, ctx: ContextManager):
         channels = [0, 1, 2]
         if self.DUAL:

@@ -53,7 +53,9 @@ def main():
     if not debug:
         debugPath = ""
 
-    context = ContextManager(inputPath, outputPath, debugPath)
+    instDir: str = os.path.splitext(outputPath)[0] + "_instruments"
+
+    context = ContextManager(inputPath, outputPath, debugPath, instDir)
 
     # skip to values
     context.input.seek(0)

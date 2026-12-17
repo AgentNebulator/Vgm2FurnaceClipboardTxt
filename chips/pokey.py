@@ -7,18 +7,18 @@ if TYPE_CHECKING:
     from context import ContextManager
 
 # Divisors for MHz levels
-DIV_64 = 28       # divisor for 1.78979 MHz clock to 63.9211 kHz
+DIV_64 = 28   # divisor for 1.78979 MHz clock to 63.9211 kHz
 DIV_15 = 114  # divisor for 1.78979 MHz clock to 15.6999 kHz
 
 # AUDCTL bits, from MAME src/devices/sound/pokey.cpp:143-152
-POLY9 = 0x80  # noise timbre, 9-bit vs 17-bit
-CH1_HICLK = 0x40  # ch 0 clocks at 1.79 MHz
-CH3_HICLK = 0x20  # ch 2 clocks at 1.79 MHz
+POLY9 = 0x80        # noise timbre, 9-bit vs 17-bit
+CH1_HICLK = 0x40    # ch 0 clocks at 1.79 MHz
+CH3_HICLK = 0x20    # ch 2 clocks at 1.79 MHz
 CH12_JOINED = 0x10  # ch 0+1 become one 16-bit counter
 CH34_JOINED = 0x08  # ch 2+3 become one 16-bit counter
-CH1_FILTER = 0x04  # highpass on ch 0
-CH2_FILTER = 0x02  # highpass on ch 1
-CLK_15KHZ = 0x01  # base divider 114 instead of 28
+CH1_FILTER = 0x04   # highpass on ch 0
+CH2_FILTER = 0x02   # highpass on ch 1
+CLK_15KHZ = 0x01    # base divider 114 instead of 28
 
 
 # Pitch calculation
