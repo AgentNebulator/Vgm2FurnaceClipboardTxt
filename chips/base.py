@@ -117,7 +117,7 @@ class Chip:
         for i, inst in enumerate(instruments):
             filepath = f"{
                 ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{i:02}.fui"
-            ctx.debug.write(f"Channel: {i}")
+            ctx.debug.write(f"Channel: {i}\n")
             data = inst.get_instrument_data(ctx)
 
             # overwrite previous instruments
