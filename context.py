@@ -99,18 +99,40 @@ class ContextManager():
         self.collisions: dict[Cell, int] = {
             Cell.NOTE: 0,
             Cell.INSTRUMENT: 0,
-            Cell.VOLUME: 0,
-            Cell.EFFECT: 0
+            Cell.VOLUME: 0
         }
+
+        self.lastEffect: dict[tuple[int, str], str] = {}
+        self.defaultEffects: dict[tuple[int, str], str] = {}
+        self.seedDefaultEffects()
+        # keeps track of the last time an effect was triggered in a channel,
+        #  and what the argument was. for the sake of de-duplication!
+
+    def seedDefaultEffects(self):
+        """Furnace starts each chip in a known state, so effects matching that
+                state are redundant til something else changes them."""
+        self.lastEffect.clear()
+        for (chipName, _), column in self.channelColumn.items():
+            chip = self.chips.get(chipName)
+            if chip is None:
+                continue  # Furnace-supported but not transcribed by us
+            for default in chip.FURNACE_DEFAULT_EFFECTS:
+                self.defaultEffects[(column, default[0:2])] = default
+                self.lastEffect[(column, default[0:2])] = default
 
     def writeCell(self, channel: tuple[str, int], cell: Cell, value: str):
         # Add value (pitch or volume) to the current row at position "index"
         index = self.channelColumn[channel]
 
         if cell is Cell.EFFECT:
-            # Skip collision checks
+            chipName, _ = channel
+            if value[0:2] in self.chips[chipName].PERSISTENT_EFFECTS:
+                key = (index, value[0:2])
+                if self.lastEffect.get(key) == value:
+                    self.debug.write(f"Skipping redundant {value} on ch{index}\n")
+                    return
+                self.lastEffect[key] = value
             self.currentLine.addEffect(index, value)
-            self.debug.write(self.currentLine.debug_string() + "\n")
             return
 
         oldValue = self.currentLine.get(index, cell) or ""
@@ -156,8 +178,21 @@ class ContextManager():
             self.debug.write("Line written (unchanged).\n")
         else:
             self.debug.write("Line written.\n")
+
+        if len(self.lines) == 0:
+            self.stripDefaultEffects(self.currentLine)
+
         self.lines.append(self.currentLine)
         self.currentLine = FurnaceLine(self.totalChannels)
+
+    def stripDefaultEffects(self, line: FurnaceLine):
+        """On the first row, an effect whose net value equals Furnace's
+        post-reset state gives us nothing and just takes up column space."""
+        for (column, _), default in self.defaultEffects.items():
+            effects = line.getEffects(column)
+            if default in effects:
+                effects.remove(default)
+                self.debug.write(f"Stripped default {default} from ch{column} on row 0\n")
 
     def close(self):
         self.input.close()

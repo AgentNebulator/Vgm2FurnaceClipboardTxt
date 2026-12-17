@@ -29,6 +29,7 @@ def pokeyHz(audioFrequency, clock, divider, offset):
 
 class Pokey(Chip):
     NAME = "Pokey"
+    PERSISTENT_EFFECTS = {"10", "11"}      # waveform, AUDCTL
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 4, dualChip)
@@ -40,6 +41,8 @@ class Pokey(Chip):
         # clock select and channel-joining flags
         self.audctl: int = 0
         self.audctl_dual: int = 0
+
+        self.lastWave: list[int] = [-1] * self.CHANNELS
 
     def audctlFor(self, channel: int) -> int:
         # AUDCTL is per-chip, pick the one that owns this channel.
@@ -129,9 +132,12 @@ class Pokey(Chip):
             # AUDC bits 5-7 are the distortion field, and Furnace's wave index
             # is that value directly (waveMap[8]={0,1,2,3,4,5,6,6} in
             # Furnace src/engine/platform/pokey.cpp:60, applied at :287)
-            wave = (data >> 5) & 0b111
-            self.writeEffect(channel, 0x10, wave, ctx)
-            self.writeVolume(channel, deFactoVolume, ctx)
+
+            wave = (deFactoAUDC >> 5) & 0b111
+            if wave != self.lastWave[channel]:
+                self.lastWave[channel] = wave
+                self.writeEffect(channel, 0x10, wave, ctx)
+                self.writeVolume(channel, deFactoVolume, ctx)
 
         # AUDCTL: clock select, 1.79 MHz channels, 16-bit channel pairs
         elif register == 0x08:

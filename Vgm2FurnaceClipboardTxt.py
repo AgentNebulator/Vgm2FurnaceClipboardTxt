@@ -5,11 +5,9 @@
 
 import argparse
 import os
-from collections import Counter
 
 from vgmtables import COMMAND_TO_CHIP, vgmOperandCount
 from context import ContextManager
-from furnacehelper import PATTERN_SIZE, FurnaceLine
 
 
 def parseArguments():

@@ -120,6 +120,7 @@ class OPNInstrument(Instrument):
 class YM2203(Chip):
     NAME = "YM2203"
     INSTRUMENT_OUTPUT = True
+    PERSISTENT_EFFECTS = set()  # only emits 60xx, a key-on retrigger
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 6, dualChip)

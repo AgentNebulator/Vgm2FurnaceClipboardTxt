@@ -24,7 +24,8 @@ class Chip:
     WRITTEN_INSTRUMENTS: bool = False  # whether the chip has already made .fui files
 
     # Effects you don't need to place on row one cuz they match Furnace's default
-    ROW_ONE_NOT_NEEDED = []
+    FURNACE_DEFAULT_EFFECTS = []
+    PERSISTENT_EFFECTS: set[str] = set()
 
     def __init__(self, clock_speed: int, base_channels: int, dual_chip: bool):
         self.CLOCK_SPEED: int = clock_speed
@@ -88,20 +89,6 @@ class Chip:
 
 
         value = formatEffect(effectName, effectParameter)
-        effects = ctx.currentLine.getEffects(channel)
-        if ctx.isFirstRow() and value in self.ROW_ONE_NOT_NEEDED:
-            slot = ctx.currentLine.effectTypeExistsInRow(channel, value)
-            if slot == -1:
-                ctx.debug.write(f"Skipping effect {value} on channel {channel} row 1 since it matches default state in Furnace.\n")
-                return False
-            else:
-                ctx.currentLine.removeEffectSlot(channel, slot)
-                ctx.debug.write(
-                    f"Clearing effect {value} on channel {channel} row 1 since it matches default state in Furnace.\n")
-                return False
-
-
-
         self.write(channel, Cell.EFFECT, value, ctx)
         return True
 

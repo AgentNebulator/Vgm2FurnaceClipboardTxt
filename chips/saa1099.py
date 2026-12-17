@@ -17,12 +17,14 @@ def saa1099Hz(frequency, octave: int, clock):
 class SAA1099(Chip):
     NAME = "SAA1099"
 
-    ROW_ONE_NOT_NEEDED = [
+    FURNACE_DEFAULT_EFFECTS = [
         "1001", # tone on, noise off
         "08FF", # center panning
         "1100", # high noise
-        "1200" # envelope off
+        "1200"  # envelope off
     ]
+
+    PERSISTENT_EFFECTS = {"08", "10", "11", "12"}  # pan, mode, noise freq, envelope
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 6, dualChip)
