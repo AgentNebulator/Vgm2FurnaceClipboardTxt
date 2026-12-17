@@ -79,6 +79,10 @@ def main():
     while True:
         # TODO: Split this into two loops, one for making a collection of FurnaceLines,
         #  the second to actually print them. This will enable multi-column effects!
+        #  (If I understand this correctly, this also makes ext 3ch mode viable on YM2203.)
+
+        context.debug.write("---\n")
+
         commandBytes: bytes = context.input.read(1)
 
         if commandBytes == b"":  # If the file ended, we're done.

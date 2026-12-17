@@ -8,22 +8,24 @@ if TYPE_CHECKING:
 
 # Divisors for MHz levels
 DIV_64 = 28       # divisor for 1.78979 MHz clock to 63.9211 kHz
-DIV_15 = 114      #divisor for 1.78979 MHz clock to 15.6999 kHz
+DIV_15 = 114  # divisor for 1.78979 MHz clock to 15.6999 kHz
 
 # AUDCTL bits, from MAME src/devices/sound/pokey.cpp:143-152
-POLY9       = 0x80  # noise timbre, 9-bit vs 17-bit
-CH1_HICLK   = 0x40  # ch 0 clocks at 1.79 MHz
-CH3_HICLK   = 0x20  # ch 2 clocks at 1.79 MHz
+POLY9 = 0x80  # noise timbre, 9-bit vs 17-bit
+CH1_HICLK = 0x40  # ch 0 clocks at 1.79 MHz
+CH3_HICLK = 0x20  # ch 2 clocks at 1.79 MHz
 CH12_JOINED = 0x10  # ch 0+1 become one 16-bit counter
 CH34_JOINED = 0x08  # ch 2+3 become one 16-bit counter
-CH1_FILTER  = 0x04  # highpass on ch 0
-CH2_FILTER  = 0x02  # highpass on ch 1
-CLK_15KHZ   = 0x01  # base divider 114 instead of 28
+CH1_FILTER = 0x04  # highpass on ch 0
+CH2_FILTER = 0x02  # highpass on ch 1
+CLK_15KHZ = 0x01  # base divider 114 instead of 28
+
 
 # Pitch calculation
 def pokeyHz(audioFrequency, clock, divider, offset):
     """Base 64 kHz mode. AUDCTL can change the divider (15 kHz) or the offset."""
     return (clock / divider) / (2 * (audioFrequency + offset))
+
 
 class Pokey(Chip):
     NAME = "Pokey"
@@ -81,7 +83,7 @@ class Pokey(Chip):
         # see MAME Pokey.cpp 692–775
         if self.isPairedLow(channel):
             return self.freqs[channel] + 256 * self.freqs[channel+1]
-        assert(channel >= 0)
+        assert (channel >= 0)
         return self.freqs[channel]
 
     def audcChannel(self, channel: int) -> int:
@@ -116,11 +118,14 @@ class Pokey(Chip):
         elif register in (0x01, 0x03, 0x05, 0x07):
             channel = (register >> 1) + self.get_dual_offset(dual)
             self.control[channel] = data
-            deFactoAUDC = self.control[self.audcChannel(channel)] # For paired channels
+            deFactoAUDC = self.control[  # For paired channels
+                self.audcChannel(channel)
+            ]
             deFactoVolume = deFactoAUDC & 0x0F
             if self.isPairedHigh(channel):
                 channel -= 1
             self.emit_note(channel, ctx)
+
             # AUDC bits 5-7 are the distortion field, and Furnace's wave index
             # is that value directly (waveMap[8]={0,1,2,3,4,5,6,6} in
             # Furnace src/engine/platform/pokey.cpp:60, applied at :287)
@@ -134,7 +139,9 @@ class Pokey(Chip):
                 self.audctl_dual = data
             else:
                 self.audctl = data
-            for channel in range(len(self.control)): # Unsure if generalizable to dual chip
+
+            # Unsure if generalizable to dual chip
+            for channel in range(len(self.control)):
                 self.emit_note(channel, ctx)
             self.place_effect(self.get_channel_range(dual), 0x11, data, ctx)
         else:
@@ -148,11 +155,13 @@ class Pokey(Chip):
             # Merged channel just acting as upper byte for the other.
             return
         if (control & 0b10100000) != 0b10100000:
-            ctx.debug.write(f"Pokey noise not currently supported, note was skipped!\n")
+            ctx.debug.write(
+                "Pokey noise not currently supported, note was skipped!\n")
             return                          # noise not pitch
         if control & 0b00010000:
             return                          # just volume level (?)
 
-        phz = pokeyHz(self.periodFor(channel), self.CLOCK_SPEED, *self.clockFor(channel))
+        phz = pokeyHz(self.periodFor(channel),
+                      self.CLOCK_SPEED, *self.clockFor(channel))
         if phz > 0:
             self.writeNoteFromHz(channel, phz, ctx)

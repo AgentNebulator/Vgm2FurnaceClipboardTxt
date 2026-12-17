@@ -15,6 +15,11 @@ def fmHz(fnum: int, block: int, clock: int) -> float:
     return fnum * (2 ** block) * (clock / 144) / (2 ** 20)
 
 
+# Main sources:
+# https://dn720006.ca.archive.org/0/items/bitsavers_yamahaYM22_3373139/YM2203_198911.pdf
+# https://github.com/tildearrow/furnace/blob/master/doc/7-systems/ym2203.md
+# https://github.com/tildearrow/furnace/blob/master/doc/4-instrument/fm-opn.md
+
 class YM2203(Chip):
     NAME = "YM2203"
 
@@ -98,7 +103,7 @@ class YM2203(Chip):
                         "This is not supported, and data will be ignored."
                     )
 
-                ctx.debug.write(f"Set mode to {mode}\n")
+                ctx.debug.write(f"Set mode to {mode:#02x} (ignored).\n")
 
             # operators on/off, fm channels
             case 0x28:
