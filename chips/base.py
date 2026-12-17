@@ -7,16 +7,16 @@ if TYPE_CHECKING:
     from context import ContextManager
 
 
-
-
 class Chip:
     """Common interface for all the chip handlers."""
 
     Cell = Cell
 
-    NAME: str
-    BASE_CHANNELS: int
-    CHANNELS: int
+    NAME: str # name of the chip
+
+    BASE_CHANNELS: int # channels of a single chip
+
+    CHANNELS: int  # total channels. will be different from base channels if it's a dual chip
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         self.CLOCK_SPEED: int = clockSpeed
@@ -46,20 +46,21 @@ class Chip:
 
         ctx.writeCell((self.NAME, channel), cell, data)
 
-    def writeNoteFromHz(self, channel: int, hz: float, ctx: ContextManager, instrument = 0):
+    def writeNoteFromHz(self, channel: int, hz: float, ctx: ContextManager, instrument = -1):
         noteName, detune = hzToNoteName(hz)
         # Writes note plus instrument. Maybe change this logic later...
         self.write(channel, Cell.NOTE, f"{noteName}", ctx)
 
-        # Could possibly put the instrument part into a different function, not sure if needed.
-        self.write(channel, Cell.INSTRUMENT, f"{instrument:02X}", ctx)
+        if instrument >= 0:
+            # Could possibly put the instrument part into a different function, not sure if needed.
+            self.write(channel, Cell.INSTRUMENT, f"{instrument:02X}", ctx)
         # TODO: Detune is currently discarded cuz the math isn't correct yet...
         #  it doesn't handle original chip deviation from standard tuning
         # self.write(channel, "effect", f"E5{detune:02X}", ctx)
 
     def writeVolume(self, channel: int, volume: int, ctx: ContextManager):
         # TODO: It would be really cool if this and the effect writer could see when another
-        # write would be redundant by seeing which effects persist between notes
+        #  write would be redundant by seeing which effects persist between notes
         if volume < 0:
             raise SystemExit(f"{self.NAME} ch{channel}: volume {volume:#x} out of range!")
         elif volume == 0:
@@ -68,6 +69,7 @@ class Chip:
         self.write(channel, Cell.VOLUME, f"{volume:02X}", ctx)
 
     def writeEffect(self, channel: int, effectName: int, effectParameter: int, ctx: ContextManager):
+        # Places an effect in a slot
         if effectName < 0:
             raise SystemExit(f"{self.NAME} ch{channel}: effect ID {effectName:#x} out of range")
         if effectParameter < 0:
@@ -75,6 +77,9 @@ class Chip:
         self.write(channel, Cell.EFFECT, formatEffect(effectName, effectParameter), ctx)
 
     def place_effect(self, channelRange: list[int], effectName: int, effectParameter: int, ctx: ContextManager) -> bool:
+        # Tries to place an effect in a range of channels,
+        # opting for one that doesn't overwrite existing effects if possible
+
         # Returns True if it successfully placed the effect without a problem
         # Returns False if it had to overwrite another effect
         ctx.debug.write(f"Attempting to place effect in one of {
