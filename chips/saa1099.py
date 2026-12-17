@@ -14,12 +14,12 @@ NUM_NOISE   = 2
 # https://github.com/mamedev/mame/blob/master/src/devices/sound/saa1099.cpp
 # https://tildearrow.org/furnace/doc/latest/7-systems/saa1099.html
 
-def saa1099Hz(frequency, octave, clock):
+def saa1099Hz(frequency, octave: int, clock):
     return clock / ((511 - frequency) * 2 ** (8 - octave))
 
-def amplitudeLookup(input): # amplitude_lookup in MAME
-    assert (0 < input < 16)
-    return input * 32767 / 16
+def amplitudeLookup(data): # amplitude_lookup in MAME
+    assert (0x00 <= data <= 0x0F)
+    return data * 32767 / 16
 
 class SAA1099(Chip):
     NAME = "SAA1099"
@@ -37,13 +37,19 @@ class SAA1099(Chip):
         self.counters: list[int] = [0] * self.CHANNELS                      # "counter" in MAME
 
         # chip-wide variables
+
+        # noise generator parameters
         self.noiseParams: tuple[int, int] = (0, 0)              # "m_noise_params" in MAME
-        self.envelopeEnable: list[bool] = [False, False]                # "m_env_enable" in MAME
+
+        # envelope generator parameters
+        self.envelopeEnable: list[bool] = [False, False]        # "m_env_enable" in MAME
         self.envelopeReverseRight: list[bool] = [False, False]  # "m_env_reverse_right" in MAME; envelope reversed for right channel
         self.envelopeMode: list[int] = [0, 0]                   # "m_env_mode" in MAME
         self.envelopeBits: list[bool] = [False, False]          # "m_env_bits" in MAME
         self.envelopeClock: list[bool] = [False, False]         # "m_env_clock" in MAME
         self.envelopeStep: list[int] = [0, 0]                   # "m_env_step" in MAME
+
+        # other stuff
         self.allChannelsEnable: bool = False                    # "m_all_ch_enable" in MAME
         self.syncAllChannels: bool = False                      # "m_sync_state" in MAME
 
@@ -86,15 +92,21 @@ class SAA1099(Chip):
             rightAmplitude = data >> 4  # high nybble
             self.amplitudes[channel] = (leftAmplitude, rightAmplitude)
 
-            # Actually write the volume (and panning) to the output file.
+            # Panning effect should always have one be 0xF for readability
+            if leftAmplitude >= rightAmplitude:
+                volume, effectPanL = leftAmplitude, 0xF
+                effectPanR = -(-15 * rightAmplitude // volume) if volume else 0xF
+            else:
+                volume, effectPanR = rightAmplitude, 0xF
+                effectPanL = -(-15 * leftAmplitude // volume) if volume else 0xF
+
+            self.writeVolume(channel, volume, ctx)
+            if volume: # no need to write panning if everything's zero
+                effectParam = (effectPanL << 4) | effectPanR
+                self.writeEffect(channel, 0x08, effectParam, ctx)
             # TODO: This is REALLY hacky and results in crazy unnecessary effect spam and massive collisions.
             #  Might need to implement smart effect things in the base writer first? idk
-            if leftAmplitude == rightAmplitude:
-                self.writeVolume(channel, leftAmplitude, ctx)
-                self.writeEffect(channel, 0x08, 0xFF, ctx)
-            else:
-                self.writeVolume(channel, 0x0F, ctx)
-                self.writeEffect(channel, 0x08, data, ctx)
+
         elif register in (0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D):
             # channel frequency
             channel = register & 7
