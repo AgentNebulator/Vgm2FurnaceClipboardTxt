@@ -6,9 +6,6 @@ if TYPE_CHECKING:
     # jank way to avoid circular dependency
     from context import ContextManager
 
-NUM_SQUARES = 4
-NUM_NOISE   = 2
-
 # good sources:
 # https://github.com/mamedev/mame/blob/master/src/devices/sound/saa1099.h
 # https://github.com/mamedev/mame/blob/master/src/devices/sound/saa1099.cpp
@@ -25,27 +22,15 @@ class SAA1099(Chip):
 
         # per-channel stuff
         self.freqs: list[int] = [-1] * self.CHANNELS                         # "frequency" in MAME saa1099_channel
+        # Furnace's default for freqs_enable is true, so initializing it to true
         self.freqs_enable: list[bool] = [True] * self.CHANNELS              # "freq_enable" in MAME saa1099_channel
         self.noise_enable: list[bool] = [False] * self.CHANNELS             # "noise_enable" in MAME saa1099_channel
         self.octaves: list[int] = [-1] * self.CHANNELS                       # "octave" in MAME saa1099_channel
         self.amplitudes: list[tuple[int, int]] = [(0,0)] * self.CHANNELS    # "level" in MAME saa1099_channel. stereo
-        self.envelopes: list[tuple[int, int]] = [(0,0)] * self.CHANNELS     # "envelope" in MAME saa1099_channel. stereo
-        self.counters: list[int] = [0] * self.CHANNELS                      # "counter" in MAME
 
         # chip-wide variables
-
-        # noise generator parameters
         self.noiseParams: list[int] = [0] * 2 * (self.DUAL + 1)     # "m_noise_params" in MAME
-
-        # envelope generator parameters
-        self.envelopeEnable: list[bool] = [False] * 2 * (self.DUAL + 1)         # "m_env_enable" in MAME
-        self.envelopeReverseRight: list[bool] = [False] * 2 * (self.DUAL + 1)   # "m_env_reverse_right" in MAME; envelope reversed for right channel
-        self.envelopeMode: list[int] = [0] * 2 * (self.DUAL + 1)                # "m_env_mode" in MAME
-        self.envelopeBits: list[bool] = [False] * 2 * (self.DUAL + 1)           # "m_env_bits" in MAME
-        self.envelopeClock: list[bool] = [False] * 2 * (self.DUAL + 1)          # "m_env_clock" in MAME
-        self.envelopeStep: list[int] = [0] * 2 * (self.DUAL + 1)                # "m_env_step" in MAME
-
-        # other stuff
+        self.envelopeBitmask: list[int] = [0] * 2 * (self.DUAL + 1) # envelope generator parameters as a bitmask
         self.allChannelsEnable: list[bool] = [False] * (self.DUAL + 1)          # "m_all_ch_enable" in MAME
         self.syncAllChannels: list[bool] = [False] * (self.DUAL + 1)            # "m_sync_state" in MAME
 
@@ -54,11 +39,42 @@ class SAA1099(Chip):
         self.effectPanL = [-1] * self.CHANNELS
         self.effectPanR = [-1] * self.CHANNELS
 
+    def envelopeEnable(self, generator: int) -> bool:
+        """bit 7 of the bitmask: envelope generator on/off. MAME m_env_enable."""
+        return bool(self.envelopeBitmask[generator] & 0x80)
+
+    def envelopeClock(self, generator: int) -> bool:
+        """bit 5 of the bitmask. MAME m_env_clock."""
+        return bool(self.envelopeBitmask[generator] & 0x20)
+
+    def envelopeBits(self, generator: int) -> bool:
+        """bit 4: envelope amplitude resolution. MAME m_env_bits."""
+        return bool(self.envelopeBitmask[generator] & 0x10)
+
+    def envelopeMode(self, generator: int) -> int:
+        """bits 1-3: which of the 8 shapes to use. MAME m_env_mode."""
+        return (self.envelopeBitmask[generator] >> 1) & 0x07
+
+    def envelopeReverseRight(self, generator: int) -> bool:
+        """bit 0: mirror the left to the right output. MAME m_env_reverse_right."""
+        return bool(self.envelopeBitmask[generator] & 0x01)
+
+    def getFirstHalf(self, dual):
+        # first three channel indices
+        offset = self.get_dual_offset(dual)
+        return [0 + offset, 1 + offset, 2 + offset]
+
+    def getSecondHalf(self, dual):
+        # last three channel indices
+        offset = self.get_dual_offset(dual)
+        return [3 + offset, 4 + offset, 5 + offset]
+
     def emit_note(self, channel: int, ctx: ContextManager):
         channelFreq = self.freqs[channel]
         channelOctave = self.octaves[channel]
+        # You don't need to check volume is not zero cuz noise freq follow uses channel 1 pitch even if channel 1 is muted
 
-        if channelFreq != 0 and channelOctave >= 0:
+        if channelFreq >= 0 and channelOctave >= 0:
             # I think we need octave and frequency before output?
             hz = saa1099Hz(self.freqs[channel], self.octaves[channel], self.CLOCK_SPEED)
             if hz > 0:
@@ -83,9 +99,8 @@ class SAA1099(Chip):
                 register}."
             )
 
-        eachBitOfData = [(data >> i) & 1 for i in range(8)]
+        eachBitOfData: list[bool] = [bool((data >> i) & 1) for i in range(8)]
 
-        #print(f"{register:02X}, {data:02X}")
         channelModeChanged: list[bool] = [False] * self.CHANNELS
 
         if register in (0x00, 0x01, 0x02, 0x03, 0x04, 0x05):
@@ -110,8 +125,6 @@ class SAA1099(Chip):
                 self.writeVolume(channel, self.overallVolume[channel], ctx)
 
             if self.overallVolume[channel] > 0 and (newEffectPanL != self.effectPanL[channel] or newEffectPanR != self.effectPanR[channel]):
-                #if channel == 0:
-                    #print(self.effectPanL[channel], self.effectPanR[channel], ">", newEffectPanL, newEffectPanR)
                 self.effectPanL[channel] = newEffectPanL
                 self.effectPanR[channel] = newEffectPanR
                 effectParam = (self.effectPanL[channel] << 4) | self.effectPanR[channel]
@@ -149,28 +162,35 @@ class SAA1099(Chip):
             # noise generators parameters
             param1 = data & 0x03
             param2 = (data >> 4) & 0x03
-            offset = self.get_dual_offset(dual)
             if self.noiseParams[0 + 2 * dual] != param1:
-                self.place_effect([0 + offset, 1 + offset, 2 + offset], 0x11, param1, ctx)
+                self.place_effect(self.getFirstHalf(dual), 0x11, param1, ctx)
             if self.noiseParams[1 + 2 * dual] != param2:
-                self.place_effect([3 + offset, 4 + offset, 5 + offset], 0x11, param2, ctx)
+                self.place_effect(self.getSecondHalf(dual), 0x11, param2, ctx)
+            # Channels 1-3 and 4-6
 
             self.noiseParams[0 + 2 * dual] = param1
             self.noiseParams[1 + 2 * dual] = param2
-                # Channels 1-3 and 4-6
 
-                #print(self.noiseParams)
         elif register in (0x18, 0x19):
             # envelope generators parameters
-            channel = (register - 0x18) + 2 * dual
 
-            self.envelopeReverseRight[channel] = bool(eachBitOfData[0])
-            self.envelopeMode[channel] = (data >> 1) & 0x07
-            self.envelopeBits[channel] = bool(eachBitOfData[4])
-            self.envelopeClock[channel] = bool(eachBitOfData[5])
-            self.envelopeEnable[channel] = bool(eachBitOfData[7])
-            # reset the envelope
-            self.envelopeStep[channel] = 0
+            envEnable   = bool(eachBitOfData[7])
+            envClock    = bool(eachBitOfData[5])
+            envBits     = bool(eachBitOfData[4])
+            envMode     = (data >> 1) & 0x07
+            envRevRight = bool(eachBitOfData[0])
+
+            # bit 6 is unused
+            newEnvelopeBitmask: int = (envEnable<< 7) | (envClock << 5) | (envBits << 4) | (envMode << 1) | envRevRight
+
+            localGenerator = register - 0x18  # 0 or 1
+            generator = localGenerator + 2 * dual  # index into state
+            effectChannel = 2 + 3 * localGenerator + self.get_dual_offset(dual)
+
+            if newEnvelopeBitmask != self.envelopeBitmask[generator]:
+                self.envelopeBitmask[generator] = newEnvelopeBitmask
+                self.writeEffect(effectChannel, 0x12, self.envelopeBitmask[generator], ctx)
+
         elif register == 0x1C:
             newAllChannelsEnable = bool(data & 0x01)
             if newAllChannelsEnable != self.allChannelsEnable[dual]:
@@ -185,7 +205,6 @@ class SAA1099(Chip):
                 # Sync and reset generators
                 for channel in self.get_channel_range(dual):
                     self.amplitudes[channel] = (0,0)
-                    self.counters[channel] = self.freqs[channel]
         else:
             ctx.debug.write(f"unknown register {register:02X}")
 
