@@ -92,8 +92,14 @@ class YM2203(Chip):
 
             # operators on/off, fm channels
             case 0x28:
-                # TODO: handle this
-                ctx.debug.write("Encountered operator on/off.\n")
+                # src: ymfm src/ymfm_opn.cpp:176–185
+
+                # Furnace just supports this as is! Yay
+                channel: int = data & 0b0000_0011  # get bits 0-1
+                opmask = (data & 0b1111_0000) >> 4 # get those bits then discard the rest
+
+                self.writeEffect(channel, 0x60, opmask, ctx) # "60XX: Set operator mask (bits 0-3)"
+                print(data & 0x0F)
 
             # fm channel instrument parameters
             case _ if (0x30 <= register <= 0x9F) or (0xB0 <= register <= 0xB2):
