@@ -86,31 +86,20 @@ class Chip:
             effectName, effectParameter), ctx)
 
     def place_effect(self, channelRange: list[int], effectName: int, effectParameter: int, ctx: ContextManager) -> bool:
-        # Tries to place an effect in a range of channels,
+        # Places an effect in any of a range of channels, opting for the least wide one
         # opting for one that doesn't overwrite existing effects if possible
-        # Relevant for chip-wide effects where it doesn't matter which channel it gets placed in
 
-        # Returns True if it successfully placed the effect without a problem
-        # Returns False if it had to overwrite another effect
-        ctx.debug.write(f"Attempting to place effect in one of {
-            channelRange}\n")
+        value = formatEffect(effectName, effectParameter)
+
         for ch in channelRange:
-            existingEffect = ctx.currentLine[ch][Cell.EFFECT]
-            if existingEffect is None:
-                self.writeEffect(ch, effectName, effectParameter, ctx)
-                return True
-            elif existingEffect == formatEffect(effectName, effectParameter):
-                # No need to do anything!
-                return True
-            elif existingEffect[0:2] == formatEffect(effectName, effectParameter)[0:2]:
-                # I don't know if this ever happens but if this is happening on the same row anyway
-                # it should probably consolidate
-                self.writeEffect(ch, effectName, effectParameter, ctx)
-                return False
+            if value in ctx.currentLine.getEffects(ch):
+                return True  # already placed somewhere in the range this row
 
-        # collision unavoidable, put it in the last one
-        self.writeEffect(channelRange[-1], effectName, effectParameter, ctx)
-        return False
+        target = min(channelRange,
+                     key=lambda ch: len(ctx.currentLine.getEffects(ch)))
+        ctx.debug.write(f"Placing {value} on channel {target} of {channelRange}\n")
+        self.writeEffect(target, effectName, effectParameter, ctx)
+        return True
 
     def write_instrument_files(self, instruments: list[Instrument], ctx: ContextManager):
         ctx.debug.write("-=- Instrument Info -=-\n\n")

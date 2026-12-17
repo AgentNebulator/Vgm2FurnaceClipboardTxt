@@ -71,11 +71,7 @@ def main():
 
     context.output.write("------\n")
 
-    context.writeNewPattern(0)
-
     samplePosition: int = 0
-    rowInPattern: int = 0
-    patternIndex: int = 0
     nextRowSample: int = 0  # This was 300 in the original code, idk why
 
     while True:
@@ -141,29 +137,16 @@ def main():
 
         # Updates frame output
         while nextRowSample < samplePosition:
-
-            # Creates a new pattern if needed
-            if rowInPattern > (PATTERN_SIZE - 1):
-                patternIndex += 1
-                rowInPattern = 0
-                context.writeNewPattern(patternIndex)
-
-            if context.currentLine.is_unchanged():
-                context.debug.write("Line written (unchanged).\n")
-            else:
-                context.debug.write("Line written.\n")
-
-            context.output.write(context.currentLine.get_string()+"\n")
-            context.currentLine = FurnaceLine(context.totalChannels)
-
+            context.endRow()
             nextRowSample += SAMPLES_PER_ROW
-            rowInPattern += 1
 
         relevantChip = COMMAND_TO_CHIP.get(command)
         if relevantChip in context.chips:
             # call that chip's command function
             context.chips[relevantChip].parse_command(
                 command, operands, context)
+
+    context.endRow() # one last time just in case
 
     if context.totalSamples and samplePosition != context.totalSamples:
         warning = f"WARNING Frame count mismatch ({samplePosition} frames counted vs. {
@@ -180,6 +163,13 @@ def main():
               f"or inspect the debug log to find the specific things to add in yourself.")
         # This includes detune so idk
 
+    effectColumns = context.render()
+    wide = [(ch, n) for ch, n in enumerate(effectColumns) if n > 1]
+    if wide:
+        print("Before pasting, set these channels' effect columns in Furnace,"
+              "otherwise they won't paste in properly:")
+        for ch, n in wide:
+            print(f"  channel {ch}: {n}")
     context.close()
 
 

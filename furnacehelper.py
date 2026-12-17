@@ -42,22 +42,31 @@ def formatEffect(effectName: int, effectParameter: int):
     # Both hex, capital letters
     return f"{effectName:02X}{effectParameter:02X}"
 
-class FurnaceLine():
-    def __init__(self, channels: int):
-        self.template = {
-            Cell.NOTE: None,
-            Cell.INSTRUMENT: None,
-            Cell.VOLUME: None,
-            Cell.EFFECT: None,
-        }
 
-        self.channels = [self.template.copy() for _ in range(channels)]
+def blankChannel() -> dict[Cell, str | None | list[str]]:
+    return {
+        Cell.NOTE: None,
+        Cell.INSTRUMENT: None,
+        Cell.VOLUME: None,
+        Cell.EFFECT: [],
+    }
+
+class FurnaceLine():
+
+    def __init__(self, channels: int):
+        self.channels = [blankChannel() for _ in range(channels)]
 
     def __getitem__(self, key) -> dict[Cell, None]:
         return self.channels[key]
 
     def get(self, ch: int, cell: Cell) -> str | None:
+        # Don't use this for effects
         return self[ch][cell]
+
+    def getEffects(self, ch: int) -> list[str]:
+        effectsChannel = self.channels[ch][Cell.EFFECT]
+        assert isinstance(effectsChannel, list)
+        return effectsChannel
 
     def set(self, ch: int, cell: Cell, newCellValue: str):
         """Please use this method instead of setting properties directly."""
@@ -69,24 +78,46 @@ class FurnaceLine():
             case Cell.VOLUME:
                 assert len(newCellValue) == 2
             case Cell.EFFECT:
-                assert len(newCellValue) == 4
+                self.addEffect(ch, newCellValue)
+                return
 
         self[ch][cell] = newCellValue
 
-    def get_string(self) -> str:
+    def addEffect(self, ch: int, newEffectValue: str) -> bool:
+        # Effects can accumulate so column count gets decided at runtime.
+        assert len(newEffectValue) == 4
+        effectsChannel = self.channels[ch][Cell.EFFECT]
+        assert isinstance(effectsChannel, list)
+        if newEffectValue in effectsChannel:
+            return False
+        else:
+            effectsChannel.append(newEffectValue)
+            # Technically this could break stuff if the effects count goes over 8
+            # But this shouldn't happen for actual VGM files... I think.
+            return True
+
+    def get_string(self, effectColumns: list[int]) -> str:
+        # passes in effectColumns from context cuz the line doesn't know how many there are by itself
         output = ""
-        for channel in self.channels:
+        for ch, channel in enumerate(self.channels):
             note = channel[Cell.NOTE] or BLANK_NOTE
             inst = channel[Cell.INSTRUMENT] or ".."
             vol = channel[Cell.VOLUME] or ".."
-            effect = channel[Cell.EFFECT] or "...."
 
-            output += f"{note}{inst}{vol}{effect}|"
+            effects = self.getEffects(ch)
+            padded = effects + ["...."] * (effectColumns[ch] - len(effects))
+            output += f"{note}{inst}{vol}{''.join(padded)}|"
 
         return output
 
+    def debug_string(self) -> str:
+        return self.get_string(self.effectCounts())
+
     def is_unchanged(self) -> bool:
-        return all(channel == self.template for channel in self.channels)
+        return all(channel == blankChannel() for channel in self.channels)
+
+    def effectCounts(self) -> list[int]:
+        return [len(self.getEffects(i)) for i in range(len(self.channels))]
 
 
 def hzToNoteName(hz) -> tuple[str, int]:

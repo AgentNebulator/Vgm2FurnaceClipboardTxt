@@ -3,7 +3,7 @@ import os
 from chips import CHIP_CLASSES
 from chips.base import Chip
 from vgmtables import VGM_TO_FURNACE, CHIP_CLOCKS
-from furnacehelper import CLIPBOARD_STRING, patternHeader, FurnaceLine, Cell, isBlank
+from furnacehelper import CLIPBOARD_STRING, patternHeader, FurnaceLine, Cell, isBlank, PATTERN_SIZE
 
 try:
     import gzip
@@ -94,6 +94,7 @@ class ContextManager():
         self.totalSamples = int.from_bytes(self.headers[0x18:0x1C], "little")
 
         self.currentLine = FurnaceLine(self.totalChannels)
+        self.lines: list[FurnaceLine] = [] # ALL ROWS!
 
         self.collisions: dict[Cell, int] = {
             Cell.NOTE: 0,
@@ -105,6 +106,13 @@ class ContextManager():
     def writeCell(self, channel: tuple[str, int], cell: Cell, value: str):
         # Add value (pitch or volume) to the current row at position "index"
         index = self.channelColumn[channel]
+
+        if cell is Cell.EFFECT:
+            # Skip collision checks
+            self.currentLine.addEffect(index, value)
+            self.debug.write(self.currentLine.debug_string() + "\n")
+            return
+
         oldValue = self.currentLine.get(index, cell) or ""
 
         if oldValue != value and not isBlank(oldValue):
@@ -112,7 +120,7 @@ class ContextManager():
             self.debug.write(f"WARNING: Overwrote {cell}: {
                 oldValue} with {value}!\n")
 
-        self.debug.write(self.currentLine.get_string() + "\n")
+        self.debug.write(self.currentLine.debug_string() + "\n")
 
         self.currentLine.set(index, cell, value)
 
@@ -122,6 +130,31 @@ class ContextManager():
 
         self.output.write(CLIPBOARD_STRING+"\n")
         self.output.write("0\n")
+
+    def render(self) -> list[int]:
+        effectColumns = [1] * self.totalChannels
+        for line in self.lines:
+            for channel, count in enumerate(line.effectCounts()):
+                # Find maximum effect-column count in ALL the rows.
+                effectColumns[channel] = max(effectColumns[channel], count)
+        if max(effectColumns) > 8:
+            print(f"WARNING: {max(effectColumns)} effect columns needed, "
+                  f"but Furnace allows 8. Extra effects will be dropped.")
+        effectColumns = [min(c, 8) for c in effectColumns] # drop extra columns
+        for rowIndex, line in enumerate(self.lines):
+            if rowIndex % PATTERN_SIZE == 0:
+                self.writeNewPattern(rowIndex // PATTERN_SIZE)
+            self.output.write(line.get_string(effectColumns) + "\n")
+
+        return effectColumns
+
+    def endRow(self):
+        if self.currentLine.is_unchanged():
+            self.debug.write("Line written (unchanged).\n")
+        else:
+            self.debug.write("Line written.\n")
+        self.lines.append(self.currentLine)
+        self.currentLine = FurnaceLine(self.totalChannels)
 
     def close(self):
         self.input.close()
