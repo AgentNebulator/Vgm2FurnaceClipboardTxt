@@ -59,7 +59,7 @@ class Chip:
         prev_collisions = ctx.collisions[Cell.NOTE]
         self.write(channel, Cell.NOTE, "OFF", ctx)
 
-        # bad janky hack to prevent note off from inflating collision count
+        # TODO bad janky hack to prevent note off from inflating collision count
         if ctx.collisions[Cell.NOTE] != prev_collisions:
             ctx.collisions[Cell.NOTE] -= 1
 
@@ -88,6 +88,7 @@ class Chip:
     def place_effect(self, channelRange: list[int], effectName: int, effectParameter: int, ctx: ContextManager) -> bool:
         # Tries to place an effect in a range of channels,
         # opting for one that doesn't overwrite existing effects if possible
+        # Relevant for chip-wide effects where it doesn't matter which channel it gets placed in
 
         # Returns True if it successfully placed the effect without a problem
         # Returns False if it had to overwrite another effect

@@ -42,7 +42,7 @@ class Pokey(Chip):
         self.audctl_dual: int = 0
 
     def audctlFor(self, channel: int) -> int:
-        # AUDCTL is per chip, pick the one that owns this channel.
+        # AUDCTL is per-chip, pick the one that owns this channel.
         return self.audctl_dual if channel >= self.BASE_CHANNELS else self.audctl
 
     def clockFor(self, channel) -> tuple[int, int]:
