@@ -93,7 +93,12 @@ class ContextManager():
 
         self.currentLine = FurnaceLine(self.totalChannels)
 
-        self.collisions: list[Cell] = []
+        self.collisions: dict[Cell, int] = {
+            Cell.NOTE: 0,
+            Cell.INSTRUMENT: 0,
+            Cell.VOLUME: 0,
+            Cell.EFFECT: 0
+        }
 
     def writeCell(self, channel: tuple[str, int], cell: Cell, value: str):
         # Add value (pitch or volume) to the current row at position "index"
@@ -101,7 +106,7 @@ class ContextManager():
         oldValue = self.currentLine.get(index, cell) or ""
 
         if oldValue != value and not isBlank(oldValue):
-            self.collisions.append(cell)
+            self.collisions[cell] += 1
             self.debug.write(f"WARNING: Overwrote {cell}: {
                 oldValue} with {value}!\n")
 

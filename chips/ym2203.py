@@ -131,6 +131,7 @@ class YM2203(Chip):
         self.fm_w: list[int] = [0] * self.CHANNELS
         self.fm_block: list[int] = [0] * self.CHANNELS
         self.fm_freqs: list[int] = [0] * self.CHANNELS
+        self.fm_op_masks: list[int] = [0] * self.CHANNELS
 
         self.fm_channels = [0, 1, 2] + ([6, 7, 8] if self.DUAL else [])
         self.fm_instruments: list[OPNInstrument] = [
@@ -180,15 +181,7 @@ class YM2203(Chip):
 
             # operators on/off, fm channels
             case 0x28:
-                # src: ymfm src/ymfm_opn.cpp:176–185
-
-                # Furnace just supports this as is! Yay
-                channel: int = data & 0b0000_0011
-                # get those bits then discard the rest
-                opmask = (data & 0b1111_0000) >> 4
-
-                # "60XX: Set operator mask (bits 0-3)"
-                self.writeEffect(channel, 0x60, opmask, ctx)
+                self.set_fm_op_mask(register, data, dual, ctx)
 
             # fm channel instrument parameters
             case _ if (0x30 <= register <= 0x9F) or (0xB0 <= register <= 0xB2):
@@ -233,9 +226,13 @@ class YM2203(Chip):
         self.psg_vols[ch] = data & 0b00001111
         self.writeVolume(ch, self.psg_vols[ch], ctx)
 
-    # TODO: this logic might be technically incorrect iirc
-    # because it uses Key On/Off for note boundaries which isn't handled
-    # but it's good enough for now
+    def write_fm_note(self, ch: int, dual: bool, ctx: ContextManager):
+        instrument = ch if not dual else ch-2
+
+        hz = fmHz(self.fm_freqs[ch], self.fm_block[ch], self.CLOCK_SPEED)
+        if hz > 0:
+            self.writeNoteFromHz(ch, hz, ctx, instrument)
+
     def set_fm_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = (reg & 0b00000011) + (dual*6)
 
@@ -250,11 +247,34 @@ class YM2203(Chip):
         self.fm_freqs[ch] = self.fm_w[ch] * \
             (2**self.fm_block[ch])
 
-        instrument = ch if not dual else ch-2
+        # note is normally written when Key On/Off is sent using op mask
+        # so this only writes if the op mask is enabled
+        if self.fm_op_masks[ch] != 0x0:
+            self.write_fm_note(ch, dual, ctx)
 
-        hz = fmHz(self.fm_freqs[ch], self.fm_block[ch], self.CLOCK_SPEED)
-        if hz > 0:
-            self.writeNoteFromHz(ch, hz, ctx, instrument)
+    def set_fm_op_mask(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+        # src: ymfm src/ymfm_opn.cpp:176–185
+
+        # Furnace just supports this as is! Yay
+        ch: int = (data & 0b0000_0011) + self.get_dual_offset(dual)
+        op_mask: int = (data & 0b1111_0000) >> 4
+
+        self.fm_op_masks[ch] = op_mask
+
+        if op_mask:
+            # write note when op mask is enabled
+            # this makes the intent easier to see in the output,
+            # same as not writing a volume of 0 all over the place
+            self.write_fm_note(ch, dual, ctx)
+        else:
+            # write Note OFF when op mask is disabled
+            self.writeNoteOff(ch, ctx)
+
+        # extra check for if individual operators are actually enabled/disabled
+        if 0 < op_mask < 0xF:
+            print(op_mask)
+            # "60XX: Set operator mask (bits 0-3)"
+            self.writeEffect(ch, 0x60, op_mask, ctx)
 
     def set_fm_instrument_param(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = reg & 0b00000011

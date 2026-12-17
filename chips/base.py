@@ -55,6 +55,14 @@ class Chip:
         #  it doesn't handle original chip deviation from standard tuning
         # self.write(channel, "effect", f"E5{detune:02X}", ctx)
 
+    def writeNoteOff(self, channel: int, ctx: ContextManager):
+        prev_collisions = ctx.collisions[Cell.NOTE]
+        self.write(channel, Cell.NOTE, "OFF", ctx)
+
+        # bad janky hack to prevent note off from inflating collision count
+        if ctx.collisions[Cell.NOTE] != prev_collisions:
+            ctx.collisions[Cell.NOTE] -= 1
+
     def writeVolume(self, channel: int, volume: int, ctx: ContextManager):
         # TODO: It would be really cool if this and the effect writer could see when another
         #  write would be redundant by seeing which effects persist between notes
@@ -62,8 +70,8 @@ class Chip:
             raise SystemExit(f"{self.NAME} ch{channel}: volume {
                              volume:#x} out of range!")
         elif volume == 0:
-            # TODO: This inflates the collision count for some reason idk how to make it ignore that
-            self.write(channel, Cell.NOTE, "OFF", ctx)
+            self.writeNoteOff(channel, ctx)
+
         self.write(channel, Cell.VOLUME, f"{volume:02X}", ctx)
 
     def writeEffect(self, channel: int, effectName: int, effectParameter: int, ctx: ContextManager):

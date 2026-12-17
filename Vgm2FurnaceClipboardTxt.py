@@ -171,11 +171,10 @@ def main():
         print(warning)
         context.debug.write(f"{warning}\n")
 
-    if context.collisions:
-        collisionCounter = Counter(context.collisions)
-        print(f"{len(context.collisions)
-                 } writes collided and weren't included in the transcription.\nSpecifically:")
-        for key, value in collisionCounter.items():
+    totalCollisions = sum(context.collisions.values())
+    if totalCollisions:
+        print(f"{totalCollisions} writes collided and weren't included in the transcription.\nSpecifically:")
+        for key, value in context.collisions.items():
             print(key, value)
         print(f"If this is noticeable in playback, try a smaller --samples-per-row,\n"
               f"or inspect the debug log to find the specific things to add in yourself.")
