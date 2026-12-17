@@ -42,7 +42,6 @@ def formatEffect(effectName: int, effectParameter: int):
     # Both hex, capital letters
     return f"{effectName:02X}{effectParameter:02X}"
 
-
 class FurnaceLine():
     def __init__(self, channels: int):
         self.template = {
