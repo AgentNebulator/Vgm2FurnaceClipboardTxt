@@ -83,13 +83,28 @@ class FurnaceLine():
 
         self[ch][cell] = newCellValue
 
+    def effectTypeExistsInRow(self, ch: int, effect: str) -> int:
+        effectsChannel = self.getEffects(ch)
+        for slot, existing in enumerate(effectsChannel):
+            if existing[0:2] == effect[0:2]:
+                return slot
+        return -1
+
+    def removeEffectSlot(self, ch: int, slot: int):
+        effectsChannel = self.getEffects(ch)
+        effectsChannel.pop(slot)
+
     def addEffect(self, ch: int, newEffectValue: str) -> bool:
         # Effects can accumulate so column count gets decided at runtime.
         assert len(newEffectValue) == 4
-        effectsChannel = self.channels[ch][Cell.EFFECT]
-        assert isinstance(effectsChannel, list)
+        effectsChannel = self.getEffects(ch)
+
+        slot = self.effectTypeExistsInRow(ch, newEffectValue)
         if newEffectValue in effectsChannel:
             return False
+        elif slot > -1:
+            effectsChannel[slot] = newEffectValue
+            return True
         else:
             effectsChannel.append(newEffectValue)
             # Technically this could break stuff if the effects count goes over 8

@@ -23,6 +23,9 @@ class Chip:
     INSTRUMENT_OUTPUT: bool = False    # whether the chip makes .fui files
     WRITTEN_INSTRUMENTS: bool = False  # whether the chip has already made .fui files
 
+    # Effects you don't need to place on row one cuz they match Furnace's default
+    ROW_ONE_NOT_NEEDED = []
+
     def __init__(self, clock_speed: int, base_channels: int, dual_chip: bool):
         self.CLOCK_SPEED: int = clock_speed
         self.DUAL: bool = dual_chip  # if it's a dual chip
@@ -74,7 +77,7 @@ class Chip:
 
         self.write(channel, Cell.VOLUME, f"{volume:02X}", ctx)
 
-    def writeEffect(self, channel: int, effectName: int, effectParameter: int, ctx: ContextManager):
+    def writeEffect(self, channel: int, effectName: int, effectParameter: int, ctx: ContextManager) -> bool:
         # Places an effect in a slot
         if effectName < 0:
             raise SystemExit(f"{self.NAME} ch{channel}: effect ID {
@@ -82,12 +85,28 @@ class Chip:
         if effectParameter < 0:
             raise SystemExit(f"{self.NAME} ch{channel}: effect parameter {
                              effectParameter:#x} out of range")
-        self.write(channel, Cell.EFFECT, formatEffect(
-            effectName, effectParameter), ctx)
+
+
+        value = formatEffect(effectName, effectParameter)
+        effects = ctx.currentLine.getEffects(channel)
+        if ctx.isFirstRow() and value in self.ROW_ONE_NOT_NEEDED:
+            slot = ctx.currentLine.effectTypeExistsInRow(channel, value)
+            if slot == -1:
+                ctx.debug.write(f"Skipping effect {value} on channel {channel} row 1 since it matches default state in Furnace.\n")
+                return False
+            else:
+                ctx.currentLine.removeEffectSlot(channel, slot)
+                ctx.debug.write(
+                    f"Clearing effect {value} on channel {channel} row 1 since it matches default state in Furnace.\n")
+                return False
+
+
+
+        self.write(channel, Cell.EFFECT, value, ctx)
+        return True
 
     def place_effect(self, channelRange: list[int], effectName: int, effectParameter: int, ctx: ContextManager) -> bool:
         # Places an effect in any of a range of channels, opting for the least wide one
-        # opting for one that doesn't overwrite existing effects if possible
 
         value = formatEffect(effectName, effectParameter)
 

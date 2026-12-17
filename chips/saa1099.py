@@ -17,6 +17,13 @@ def saa1099Hz(frequency, octave: int, clock):
 class SAA1099(Chip):
     NAME = "SAA1099"
 
+    ROW_ONE_NOT_NEEDED = [
+        "1001", # tone on, noise off
+        "08FF", # center panning
+        "1100", # high noise
+        "1200" # envelope off
+    ]
+
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 6, dualChip)
 

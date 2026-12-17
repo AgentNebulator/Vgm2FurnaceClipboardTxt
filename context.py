@@ -124,6 +124,9 @@ class ContextManager():
 
         self.currentLine.set(index, cell, value)
 
+    def isFirstRow(self) -> bool:
+        return len(self.lines) == 0
+
     def writeNewPattern(self, index: int):
         self.output.write(f"\n{patternHeader(index)}\n")
         self.output.write(" \n")
