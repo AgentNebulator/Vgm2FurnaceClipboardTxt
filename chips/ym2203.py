@@ -123,7 +123,7 @@ class YM2203(Chip):
             )
 
         hz = ssgHz(self.psg_freqs[ch], self.CLOCK_SPEED)
-        if (hz > 0):
+        if hz > 0:
             self.writeNoteFromHz(ch, hz, ctx, 4)
 
     def set_ssg_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
