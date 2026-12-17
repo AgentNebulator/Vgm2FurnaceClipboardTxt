@@ -86,18 +86,31 @@ class YM2203(Chip):
             case 0x27:
                 # TODO: handle this... oh boy... handle this......
                 # extended 3rd channel gonna make me refactor everything again
-                ctx.debug.write("Encountered mode set.\n")
+                mode = (data & 0b1100_0000) >> 6
+                if mode == 0b10:
+                    print(
+                        "WARNING!!! CSM mode enabled on YM2203. "
+                        "This is not supported, and data will be ignored."
+                    )
+                elif mode != 0b00:
+                    print(
+                        "WARNING!!! Ext 3rd channel mode enabled on YM2203. "
+                        "This is not supported, and data will be ignored."
+                    )
+
+                ctx.debug.write(f"Set mode to {mode}\n")
 
             # operators on/off, fm channels
             case 0x28:
                 # src: ymfm src/ymfm_opn.cpp:176–185
 
                 # Furnace just supports this as is! Yay
-                channel: int = data & 0b0000_0011  # get bits 0-1
-                opmask = (data & 0b1111_0000) >> 4 # get those bits then discard the rest
+                channel: int = data & 0b0000_0011
+                # get those bits then discard the rest
+                opmask = (data & 0b1111_0000) >> 4
 
-                self.writeEffect(channel, 0x60, opmask, ctx) # "60XX: Set operator mask (bits 0-3)"
-                print(data & 0x0F)
+                # "60XX: Set operator mask (bits 0-3)"
+                self.writeEffect(channel, 0x60, opmask, ctx)
 
             # fm channel instrument parameters
             case _ if (0x30 <= register <= 0x9F) or (0xB0 <= register <= 0xB2):
@@ -108,6 +121,11 @@ class YM2203(Chip):
                 if not self.shown_instruments:
                     self.print_fm_instruments(ctx)
                 self.set_fm_freq(register, data, dual, ctx)
+
+            case _ if 0xA8 <= register <= 0xAE:
+                ctx.debug.write(
+                    "Write to extended 3rd channel mode registers (ignored).\n"
+                )
 
             case _:
                 # TODO: handle the rest (well, the relevant ones)
