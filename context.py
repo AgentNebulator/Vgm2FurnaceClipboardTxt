@@ -214,7 +214,13 @@ def loadChips(rawClocks: dict[str, int]) -> dict[str, Chip]:
             untranscribed.append(name)  # detected, but we have no handler
             continue
         chipData[name] = chipClass(clockSpeed, dualChip)
-    if untranscribed:
+    if not chipData:
+        raise SystemExit(
+            "None of the chips in this file can be transcribed by this tool: "
+            + ", ".join(sorted(untranscribed))
+        )
+    elif untranscribed:
+        # If some but not all are transcribable
         print("detected but not transcribed:",
               ", ".join(sorted(untranscribed)))
     return chipData
