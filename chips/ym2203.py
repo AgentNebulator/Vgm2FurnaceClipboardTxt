@@ -132,7 +132,7 @@ class YM2203(Chip):
 
     def set_ssg_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = (reg >> 3) + 3 + (dual*6)
-        self.psg_vols[ch] = data & 0b00001111
+        self.psg_vols[ch] = data & 0b00001111   # low nybble
         self.writeVolume(ch, self.psg_vols[ch], ctx)
 
     # TODO: this logic might be technically incorrect iirc
