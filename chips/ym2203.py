@@ -270,11 +270,8 @@ class YM2203(Chip):
             # write Note OFF when op mask is disabled
             self.writeNoteOff(ch, ctx)
 
-        # extra check for if individual operators are actually enabled/disabled
-        if 0 < op_mask < 0xF:
-            print(op_mask)
-            # "60XX: Set operator mask (bits 0-3)"
-            self.writeEffect(ch, 0x60, op_mask, ctx)
+        # "60XX: Set operator mask (bits 0-3)"
+        self.writeEffect(ch, 0x60, op_mask, ctx)
 
     def set_fm_instrument_param(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = reg & 0b00000011
