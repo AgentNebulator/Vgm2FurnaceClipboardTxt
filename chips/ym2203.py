@@ -53,11 +53,11 @@ class OPNInstrument(Instrument):
         data[8:10] = b"FM"         # feature code
         data[10:12] = [0x25, 0x0]  # remaining length (37 bytes)
         # upper bits all ops enabled, lower bits 4 ops
-        data[0] = 0b1111_0100
+        data[12] = 0b1111_0100
         # |x| ALG |x| FB  |
-        data[1] = (self.algorithm << 4) + self.feedback
+        data[13] = (self.algorithm << 4) + self.feedback
         # buncha stuff not on the YM2203
-        data[2:5] = [0x0, 0x0, 0x0]
+        data[14:17] = [0x0, 0x0, 0x0]
 
         ctx.debug.writelines([
             f"Feedback: {self.feedback}\n",
@@ -66,7 +66,10 @@ class OPNInstrument(Instrument):
 
         offset = 17
         op_block = 8
-        for op in OPERATOR_INDEXES:
+
+        # doesn't use OPERATOR_INDEXES because .fui has the same internal order
+        # 0, 2, 1, 3
+        for op in range(4):
             index = offset + (op * op_block)
             # |r| D T |  MULT |
             # r is not on the YM2203 that i can tell
