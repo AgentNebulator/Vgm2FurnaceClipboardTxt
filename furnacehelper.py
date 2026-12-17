@@ -1,5 +1,5 @@
 import math
-from enum import Enum, auto
+from enum import StrEnum, auto
 
 # Documentation: https://github.com/tildearrow/furnace/blob/640c70db8f2b64b90b630b142c2ecc52aaa9f8ea/papers/clipboard-format.md?plain=1#L4
 
@@ -30,12 +30,13 @@ def isBlank(string: str) -> bool:
     return True
 
 
-class Cell(Enum):
+class Cell(StrEnum):
     """Which field to write"""
     NOTE = auto()
     INSTRUMENT = auto()
     VOLUME = auto()
     EFFECT = auto()
+
 
 def formatEffect(effectName: int, effectParameter: int):
     # Both hex, capital letters
