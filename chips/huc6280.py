@@ -18,10 +18,10 @@ def hucNoiseHz(channel: Channel, clock) -> float:
     Hz = clock / (64 * step)
     return Hz
 
-FURNACE_NOTE_OFFSET = 60
 def noiseNoteIndex(noiseControl: int) -> int:
     # Can pass this into the Furnace notenames to get proper noise
-    return ((noiseControl & 0x1F) - FURNACE_NOTE_OFFSET) % 32 + 32
+    # + 32 is to get past the low clamp
+    return (noiseControl & 0x1F) + 32
 
 
 # Attentuation curve lookup table from MAME
@@ -171,7 +171,7 @@ class HuC6280(Chip):
             case 0x09:
                 # lfo control (enable, mode)
                 self.lfoControl = data
-                self.place_effect(self.get_channel_range(dual), 0x12, data, ctx)
+                self.place_effect(self.get_channel_range(dual), 0x12, data & 0x03, ctx)
             case _:
                 self.reportUnknownRegister(register, data, ctx)
 
