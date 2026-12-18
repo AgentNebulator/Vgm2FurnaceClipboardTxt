@@ -32,6 +32,10 @@ OPERATOR_INDEXES: list[int] = [0, 2, 1, 3]
 SSG_CHANNELS = [3, 4, 5]
 SSG_CHANNELS_DUAL = [9, 10, 11]
 
+# if it tries to write more than this many instrument effects on a line,
+# we need a new file
+INSTRUMENT_EFFECT_THRESHOLD = 2
+
 
 class OPNInstrument(Instrument):
     def __init__(self):
@@ -170,10 +174,14 @@ class YM2203(Chip):
         self.fm_op_masks: list[int] = [0] * self.CHANNELS
 
         self.fm_channels = [0, 1, 2] + ([6, 7, 8] if self.DUAL else [])
-        self.WRITTEN_INSTRUMENTS: list[bool] = [
-            False for _ in range(self.CHANNELS)]
         self.fm_instruments: list[OPNInstrument] = [
             OPNInstrument() for _ in range(self.CHANNELS)]
+
+        # fm instrument file tracking
+        self.WRITTEN_INSTRUMENTS: list[bool] = [
+            False for _ in range(self.CHANNELS)]
+
+        self.INSTRUMENT_NUMS: list[int] = [-1] * self.CHANNELS
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         register = operands[0]
@@ -349,10 +357,11 @@ class YM2203(Chip):
         self.place_effect(channels, 0x22, effect, ctx)
 
     def write_fm_note(self, ch: int, dual: bool, ctx: ContextManager):
-        inst = ch if not dual else ch-3
-
-        # write on the first note set
-        if not self.WRITTEN_INSTRUMENTS[ch]:
+        if self.WRITTEN_INSTRUMENTS[ch]:
+            inst = self.INSTRUMENT_NUMS[ch]
+        else:  # create new instrument
+            inst = max(self.INSTRUMENT_NUMS) + 1
+            self.INSTRUMENT_NUMS[ch] = inst
             self.write_instrument_file(inst, self.fm_instruments[ch], ctx)
             self.WRITTEN_INSTRUMENTS[ch] = True
 
@@ -399,17 +408,24 @@ class YM2203(Chip):
         # "60XX: Set operator mask (bits 0-3)"
         self.writeEffect(ch, 0x60, op_mask, ctx)
 
-    # TODO: this should write effects & maybe create new instruments if need be
     def set_fm_instrument_param(self, reg: int, data: int, dual: bool, ctx: ContextManager):
-        ch = reg & 0b00000011
+        ch = (reg & 0b00000011) + self.get_dual_offset(dual)
         op = OPERATOR_INDEXES[(reg & 0b00001100) >> 2]
         param = (reg & 0xF0) >> 4
+
+        should_gen_effect = self.WRITTEN_INSTRUMENTS[ch] and not ctx.prefer_files
+        if not should_gen_effect:
+            # in case the user wants to write instrument files on every parameter change
+            self.WRITTEN_INSTRUMENTS[ch] = False
 
         # no newline is intentional! i add more to the line later
         ctx.debug.write(f"Instrument param set: channel {ch}, operator {op}: ")
 
         match param:
             case 0x3:  # detune and multiplier
+                prev_detune = self.fm_instruments[ch].detune[op]
+                prev_multiplier = self.fm_instruments[ch].detune[op]
+
                 detune = (data & 0b01110000) >> 4
                 multiplier = (data & 0b00001111)
                 self.fm_instruments[ch].detune[op] = detune
@@ -417,32 +433,74 @@ class YM2203(Chip):
 
                 ctx.debug.write(f"{detune=}, {multiplier=}\n")
 
+                if should_gen_effect:
+                    if prev_detune != detune:
+                        effect = ((op + 1) << 4) + detune
+                        self.place_effect([ch], 0x53, effect, ctx)
+                    if prev_multiplier != multiplier:
+                        effect = ((op + 1) << 4) + multiplier
+                        self.place_effect([ch], 0x16, effect, ctx)
+
             case 0x4:  # total level
+                prev_total_level = self.fm_instruments[ch].total_level[op]
+
                 total_level = (data & 0b01111111)
                 self.fm_instruments[ch].total_level[op] = total_level
 
                 ctx.debug.write(f"{total_level=}\n")
+
+                if should_gen_effect:
+                    if prev_total_level != total_level:
+                        effect_cmd = 0x12 + op
+                        self.place_effect([ch], effect_cmd, total_level, ctx)
+
             case 0x5:  # key scale and attack
+                prev_key_scale = self.fm_instruments[ch].key_scale[op]
+                prev_attack = self.fm_instruments[ch].attack[op]
+
                 key_scale = (data & 0b11000000) >> 6
                 attack = data & 0b00011111
-
                 self.fm_instruments[ch].key_scale[op] = key_scale
                 self.fm_instruments[ch].attack[op] = attack
 
                 ctx.debug.write(f"{key_scale=}, {attack=}\n")
-            case 0x6:  # decay
-                decay = data & 0b00011111
 
+                if should_gen_effect:
+                    if prev_key_scale != key_scale:
+                        effect = ((op + 1) << 4) + key_scale
+                        self.place_effect([ch], 0x54, effect, ctx)
+                    if prev_attack != attack:
+                        effect_cmd = 0x1A + op
+                        self.place_effect([ch], effect_cmd, attack, ctx)
+
+            case 0x6:  # decay
+                prev_decay = self.fm_instruments[ch].decay[op]
+
+                decay = data & 0b00011111
                 self.fm_instruments[ch].decay[op] = decay
 
                 ctx.debug.write(f"{decay=}\n")
-            case 0x7:  # sustain
-                sustain = data & 0b00011111
 
+                if should_gen_effect:
+                    if prev_decay != decay:
+                        effect_cmd = 0x57 + op
+                        self.place_effect([ch], effect_cmd, decay, ctx)
+            case 0x7:  # sustain
+                prev_sustain = self.fm_instruments[ch].sustain[op]
+
+                sustain = data & 0b00011111
                 self.fm_instruments[ch].sustain[op] = sustain
 
                 ctx.debug.write(f"{sustain=}\n")
+
+                if should_gen_effect:
+                    if prev_sustain != sustain:
+                        effect_cmd = 0x5C + op
+                        self.place_effect([ch], effect_cmd, sustain, ctx)
             case 0x8:  # sustain level and release
+                prev_sustain_level = self.fm_instruments[ch].sustain_level[op]
+                prev_release = self.fm_instruments[ch].release[op]
+
                 sustain_level = (data & 0b11110000) >> 4
                 release = data & 0b00001111
 
@@ -450,13 +508,31 @@ class YM2203(Chip):
                 self.fm_instruments[ch].release[op] = release
 
                 ctx.debug.write(f"{sustain_level=}, {release=}\n")
-            case 0x9:  # ssg envelope
-                ssg_envelope = data & 0b00001111
 
+                if should_gen_effect:
+                    if prev_sustain_level != sustain_level:
+                        effect = ((op + 1) << 4) + sustain_level
+                        self.place_effect([ch], 0x51, effect, ctx)
+                    if prev_release != release:
+                        effect = ((op + 1) << 4) + release
+                        self.place_effect([ch], 0x52, effect, ctx)
+
+            case 0x9:  # ssg envelope
+                prev_ssg_envelope = self.fm_instruments[ch].ssg_envelope[op]
+
+                ssg_envelope = data & 0b00001111
                 self.fm_instruments[ch].ssg_envelope[op] = ssg_envelope
 
                 ctx.debug.write(f"{ssg_envelope=}\n")
+
+                if should_gen_effect:
+                    if prev_ssg_envelope != ssg_envelope:
+                        effect = ((op + 1) << 4) + ssg_envelope
+                        self.place_effect([ch], 0x55, effect, ctx)
             case 0xB:  # feedback and algorithm (applies to all operators)
+                prev_feedback = self.fm_instruments[ch].feedback
+                prev_algorithm = self.fm_instruments[ch].algorithm
+
                 feedback = (data & 0b000111000) >> 3
                 algorithm = data & 0b00000111
 
@@ -464,3 +540,9 @@ class YM2203(Chip):
                 self.fm_instruments[ch].algorithm = algorithm
 
                 ctx.debug.write(f"{feedback=}, {algorithm=}\n")
+
+                if should_gen_effect:
+                    if prev_feedback != feedback:
+                        self.place_effect([ch], 0x11, feedback, ctx)
+                    if prev_algorithm != algorithm:
+                        self.place_effect([ch], 0x61, algorithm, ctx)

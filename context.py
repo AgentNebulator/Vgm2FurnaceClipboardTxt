@@ -12,7 +12,7 @@ except ImportError:
 
 
 class ContextManager():
-    def __init__(self, inputPath: str, outputPath: str, debugPath: str, instDir: str):
+    def __init__(self, inputPath: str, outputPath: str, debugPath: str, instDir: str, preferFiles: bool):
         self.song_name = os.path.splitext(os.path.split(inputPath)[1])[0]
 
         self.using_vgz = (gzip is not None) and inputPath.endswith(".vgz")
@@ -39,6 +39,7 @@ class ContextManager():
 
         # the chips will handle this
         self.instrument_dir = instDir
+        self.prefer_files = preferFiles
 
         self.headers = self.input.read(256)
 
