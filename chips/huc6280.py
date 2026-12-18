@@ -20,8 +20,7 @@ def hucNoiseHz(channel: Channel, clock) -> float:
 
 def noiseNoteIndex(noiseControl: int) -> int:
     # Can pass this into the Furnace notenames to get proper noise
-    # + 32 is to get past the low clamp
-    return (noiseControl & 0x1F) + 32
+    return (noiseControl & 0x1F) + 64
 
 
 # Attentuation curve lookup table from MAME
@@ -221,9 +220,10 @@ class HuC6280(Chip):
     def flushRow(self, ctx: ContextManager):
         for channel in self.myChannels:
             if channel.pendingNote:
+                inNoiseMode = channel.ORDER >= 4 and bit(channel.noiseControl, 7)
                 # a note at key-on should attack; one mid-sustain should only
                 # change the pitch, which is what EAxx legato does
-                wantLegato = not channel.keyedOnThisRow
+                wantLegato = (not channel.keyedOnThisRow) and not inNoiseMode
                 if wantLegato != channel.legatoOn:
                     channel.legatoOn = wantLegato
                     self.writeEffect(channel.ORDER, 0xEA, int(wantLegato), ctx)
