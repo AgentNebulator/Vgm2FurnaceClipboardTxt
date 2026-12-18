@@ -103,15 +103,15 @@ class Chip:
     def writeNote(self, channel: int, noteName: str, ctx: ContextManager, instrument=-1):
         # Writes a note manually
         self.write(channel, Cell.NOTE, f"{noteName}", ctx)
+        if instrument >= 0:
+            # Could possibly put the instrument part into a different function, not sure if needed.
+            self.write(channel, Cell.INSTRUMENT, f"{instrument:02X}", ctx)
 
     def writeNoteFromHz(self, channel: int, hz: float, ctx: ContextManager, instrument=-1):
         noteName, detune = hzToNoteName(hz)
         # Writes note plus instrument. Maybe change this logic later...
-        self.writeNote(channel, noteName, ctx)
+        self.writeNote(channel, noteName, ctx, instrument)
 
-        if instrument >= 0:
-            # Could possibly put the instrument part into a different function, not sure if needed.
-            self.write(channel, Cell.INSTRUMENT, f"{instrument:02X}", ctx)
         # TODO: Detune is currently discarded cuz the math isn't correct yet...
         #  it doesn't handle original chip deviation from standard tuning
         if detune != 80:
