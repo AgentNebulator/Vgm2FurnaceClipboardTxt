@@ -1,10 +1,18 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
+from enum import StrEnum, auto
 from chips.base import Chip, Instrument
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
     from context import ContextManager
+
+# Main sources:
+# https://dn720006.ca.archive.org/0/items/bitsavers_yamahaYM22_3373139/YM2203_198911.pdf
+# https://github.com/tildearrow/furnace/blob/master/doc/7-systems/ym2203.md
+# https://github.com/tildearrow/furnace/blob/master/doc/4-instrument/fm-opn.md
+# and because Yamaha are vagueposters the AY-3-8910 datasheet is also useful for the SSG portion:
+# https://ia600509.us.archive.org/20/items/General_Instrument_AY-3-8910/General_Instrument_AY-3-8910.pdf
 
 
 def ssgHz(period, clock, divider=32):
@@ -24,11 +32,6 @@ OPERATOR_INDEXES: list[int] = [0, 2, 1, 3]
 SSG_CHANNELS = [3, 4, 5]
 SSG_CHANNELS_DUAL = [9, 10, 11]
 
-
-# Main sources:
-# https://dn720006.ca.archive.org/0/items/bitsavers_yamahaYM22_3373139/YM2203_198911.pdf
-# https://github.com/tildearrow/furnace/blob/master/doc/7-systems/ym2203.md
-# https://github.com/tildearrow/furnace/blob/master/doc/4-instrument/fm-opn.md
 
 class OPNInstrument(Instrument):
     def __init__(self):
@@ -123,6 +126,12 @@ class OPNInstrument(Instrument):
         return data
 
 
+class SSGMode(StrEnum):
+    TONE = auto()
+    NOISE = auto()
+    ENV = auto()
+
+
 class YM2203(Chip):
     NAME = "YM2203"
     INSTRUMENT_OUTPUT = True
@@ -133,6 +142,17 @@ class YM2203(Chip):
 
         self.ssg_freqs: list[int] = [0] * self.CHANNELS
         self.ssg_vols: list[int] = [0] * self.CHANNELS
+
+        self.ssg_modes: dict[SSGMode, bool] = {
+            SSGMode.TONE: True,
+            SSGMode.NOISE: False,
+            SSGMode.ENV: False
+        }
+        self.ssg_modes_dual: dict[SSGMode, int] = {
+            SSGMode.TONE: True,
+            SSGMode.NOISE: False,
+            SSGMode.ENV: False
+        }
 
         self.fm_num_high: list[int] = [0] * self.CHANNELS
         self.fm_num_low: list[int] = [0] * self.CHANNELS
@@ -171,9 +191,9 @@ class YM2203(Chip):
 
             # enable/disable noise and tone, ssg channels
             case 0x7:
-                self.set_ssg_mode(register, data, dual, ctx)
+                self.set_ssg_mixer(register, data, dual, ctx)
 
-            # volume, ssg channels
+            # volume & envelope active, ssg channels
             case _ if 0x08 <= register <= 0x0A:
                 self.set_ssg_vol(register, data, dual, ctx)
 
@@ -186,8 +206,7 @@ class YM2203(Chip):
 
             # mode set & timer control
             case 0x27:
-                # TODO: handle this... oh boy... handle this......
-                # extended 3rd channel gonna make me refactor everything again
+                # TODO: handle this... should be viable now
                 mode = (data & 0b1100_0000) >> 6
                 if mode == 0b10:
                     print(
@@ -253,49 +272,80 @@ class YM2203(Chip):
         if not dual:
             self.place_effect(
                 ch_range,
-                21, f"{ssg_noise:02X}", ctx
+                0x21, f"{ssg_noise:02X}", ctx
             )
         else:
             self.place_effect(
                 ch_range,
-                21, f"{ssg_noise:02X}", ctx
+                0x21, f"{ssg_noise:02X}", ctx
             )
 
-    def set_ssg_mode(self, reg: int, data: int, dual: bool, ctx: ContextManager):
-        ssg_noise_channels = (data & 0b00111000) >> 3
-        ssg_tone_channels = data & 0b00000111
+    def set_ssg_mixer(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+        ssg_noise = (data & 0b00111000) >> 3
+        ssg_tone = data & 0b00000111
 
         for ch in range(3):
-            noise = ssg_noise_channels & (2 ** ch)
-            tone = ssg_tone_channels & (2 ** ch)
+            tone = bool(ssg_tone & (2 ** ch))
+            noise = bool(ssg_noise & (2 ** ch))
 
-            # TODO: furnace effect implies you can disable the envelope,
-            # but i can't find the corresponding register
-            # for now assume SSG envelope is always disabled
-            effect = ((noise << 1) + tone)  # + 4  # env offset
+            if not dual:
+                self.ssg_modes[SSGMode.TONE] = tone
+                self.ssg_modes[SSGMode.NOISE] = noise
+            else:
+                self.ssg_modes_dual[SSGMode.TONE] = tone
+                self.ssg_modes_dual[SSGMode.NOISE] = noise
 
-            self.place_effect(
-                [ch+self.get_dual_offset(dual)],
-                20, effect, ctx
-            )
+            self.set_ssg_mode(ch+3, dual, ctx)
+
+    def set_ssg_mode(self, ch: int, dual: bool, ctx: ContextManager):
+        modes = self.ssg_modes if not dual else self.ssg_modes_dual
+        env = modes[SSGMode.ENV]
+        noise = modes[SSGMode.NOISE]
+        tone = modes[SSGMode.TONE]
+
+        # subtract 1 because the furnace docs specify 0 as only tone
+        effect = ((env << 2) + (noise << 1) + tone) - 1
+
+        # wrap around (7 is nothing in the furnace effect)
+        if effect == -1:
+            effect = 7
+
+        self.place_effect(
+            [ch+self.get_dual_offset(dual)],
+            0x20, effect, ctx
+        )
 
     def set_ssg_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
-        ch = (reg >> 3) + 3 + (dual*6)
-        self.ssg_vols[ch] = data & 0b00001111   # low nybble
-        self.writeVolume(ch, self.ssg_vols[ch], ctx)
+        ch = (reg >> 3) + 3 + self.get_dual_offset(dual)
+        volume = data & 0b0000_1111
+
+        if volume != self.ssg_vols[ch]:
+            self.ssg_vols[ch] = volume
+            self.writeVolume(ch, self.ssg_vols[ch], ctx)
+
+        envelope_active = bool(data & 0b0001_0000)
+        if not dual:
+            self.ssg_modes[SSGMode.ENV] = envelope_active
+        else:
+            self.ssg_modes_dual[SSGMode.ENV] = envelope_active
+
+        self.set_ssg_mode(ch-self.get_dual_offset(dual), dual, ctx)
 
     def set_ssg_env(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         channels = SSG_CHANNELS if not dual else SSG_CHANNELS_DUAL
-        effect_num = 23 if reg == 0x0B else 24
+        effect_num = 0x23 if reg == 0x0B else 0x24
 
         self.place_effect(channels, effect_num, data)
 
     def set_ssg_env_shape(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         channels = SSG_CHANNELS if not dual else SSG_CHANNELS_DUAL
-        # lower nybble 0 disables envelope for the channel
-        effect = data << 4 + 0
+        shape = (data & 0b0000_1111)
+        env_active = self.ssg_modes[SSGMode.ENV] if not dual else self.ssg_modes_dual[SSGMode.ENV]
 
-        self.place_effect(channels, 22, effect, ctx)
+        # lower nybble enables/disables envelope
+        effect = (shape << 4) + int(env_active)
+
+        self.place_effect(channels, 0x22, effect, ctx)
 
     def write_fm_note(self, ch: int, dual: bool, ctx: ContextManager):
         instrument = ch if not dual else ch-3

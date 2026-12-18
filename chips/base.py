@@ -93,6 +93,7 @@ class Chip:
 
     def place_effect(self, channelRange: list[int], effectName: int, effectParameter: int, ctx: ContextManager) -> bool:
         # Places an effect in any of a range of channels, opting for the least wide one
+        print(effectName, effectParameter)
 
         value = formatEffect(effectName, effectParameter)
 
