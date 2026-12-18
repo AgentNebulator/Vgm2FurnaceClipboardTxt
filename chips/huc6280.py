@@ -35,9 +35,6 @@ class Channel:
         self.waveform = [0] * 32
         self.index = 0
         self.noiseControl = 0
-        self.noiseCounter = 0
-        self.noiseFrequency = 0
-        self.noiseSeed = 0
         self.tick = 0
 
         self.pendingNote = False
