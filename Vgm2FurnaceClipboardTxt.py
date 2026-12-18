@@ -168,6 +168,8 @@ def main():
               "otherwise they won't paste in properly:")
         for ch, n in wide:
             print(f"  channel {ch}: {n}")
+    for chip in context.chips.values():
+        chip.finishUp(context)
     context.close()
 
 

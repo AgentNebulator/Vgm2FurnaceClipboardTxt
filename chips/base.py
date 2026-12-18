@@ -1,6 +1,6 @@
 from __future__ import annotations
 import os
-from furnacehelper import hzToNoteName, Cell, formatEffect
+from furnacehelper import hzToNoteName, Cell, formatEffect, DIV_ENGINE_VERSION
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -13,6 +13,34 @@ class Instrument:
         raise NotImplementedError(
             f"{type(self).__name__} has no get_instrument_data yet")
 
+class Wavetable:
+    def __init__(self, samples: list[int], maximum: int, name: str = ""):
+        self.samples = list(samples)    # make a copy
+        self.maximum = maximum          # chip-specific
+        self.name    = name
+
+    def get_wavetable_data(self) -> bytearray:
+        # get the data to write to a file from the raw samples
+        length = len(self.samples)
+        body = bytearray()
+        body += self.name.encode("utf-8") + b"\x00"
+        body += length.to_bytes(4, "little")  # len
+        body += (0).to_bytes(4, "little")  # minimum, is always zero
+        body += self.maximum.to_bytes(4, "little")  # maximum
+        for sample in self.samples:
+            body += sample.to_bytes(4, "little")  # one 4-byte int each
+        data = bytearray() # the data to write
+        data += b"-Furnace waveta-"  # 16-byte magic
+        data += DIV_ENGINE_VERSION.to_bytes(2, "little")
+        data += (0).to_bytes(2, "little")  # reserved
+        data += b"WAVE"
+        data += len(body).to_bytes(4, "little")  # block size
+        data += body
+        return data
+
+# Helper method based off a similar one from MAME
+def bit(data: int, bitIndex: int) -> int:
+    return (data >> bitIndex) & 1
 
 class Chip:
     """Common interface for all the chip handlers."""
@@ -23,15 +51,25 @@ class Chip:
     INSTRUMENT_OUTPUT: bool = False    # whether the chip makes .fui files
     WRITTEN_INSTRUMENTS: bool = False  # whether the chip has already made .fui files
 
+    WAVETABLE_OUTPUT: bool = False     # whether the chip makes .fui files
+    WRITTEN_WAVETABLES: bool = False   # whether the chip has already made .fuw files
+
     # Effects you don't need to place on row one cuz they match Furnace's default
     FURNACE_DEFAULT_EFFECTS = []
     PERSISTENT_EFFECTS: set[str] = set()
+
+    VOLUME_ZERO_IS_NOTE_OFF: bool = True # most but not all chips
 
     def __init__(self, clock_speed: int, base_channels: int, dual_chip: bool):
         self.CLOCK_SPEED: int = clock_speed
         self.DUAL: bool = dual_chip  # if it's a dual chip
         self.BASE_CHANNELS: int = base_channels  # channels of a single chip
         self.CHANNELS: int = self.BASE_CHANNELS * (self.DUAL+1)
+
+    # For super nice object oriented cleanness, i wonder if it would make sense to have like
+    # a "channel" class that it has instead of having a bunch of variables that get indexed by channel
+    # This is how MAME does it already. However, this refactor would be really scary so not doing it myself
+    # at least not right now.):
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         raise NotImplementedError(
@@ -73,7 +111,7 @@ class Chip:
         if volume < 0:
             raise SystemExit(f"{self.NAME} ch{channel}: volume {
                              volume:#x} out of range!")
-        elif volume == 0:
+        elif self.VOLUME_ZERO_IS_NOTE_OFF and volume == 0:
             self.writeNoteOff(channel, ctx)
 
         self.write(channel, Cell.VOLUME, f"{volume:02X}", ctx)
@@ -102,7 +140,7 @@ class Chip:
                 return True  # already placed somewhere in the range this row
 
         target = min(channelRange,
-                     key=lambda ch: len(ctx.currentLine.getEffects(ch)))
+                     key=lambda c: len(ctx.currentLine.getEffects(ch)))
         ctx.debug.write(f"Placing {value} on channel {target} of {channelRange}\n")
         self.writeEffect(target, effectName, effectParameter, ctx)
         return True
@@ -126,3 +164,31 @@ class Chip:
         ctx.debug.write("-=- End Instrument Info -=-\n")
 
         self.WRITTEN_INSTRUMENTS = True
+
+    def flushRow(self, ctx: ContextManager):
+        """Call right before the end of a row."""
+        pass
+
+    def finishUp(self, ctx: ContextManager):
+        """Call after whole VGM is parsed, for anything that needs wrapping up"""
+        pass
+
+    def write_wavetable_files(self, wavetables: list[Wavetable], ctx: ContextManager):
+        ctx.debug.write("-=- Wavetable Info -=-\n")
+        for i, inst in enumerate(wavetables):
+            filepath = f"{
+            ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{i:02}.fuw"
+            ctx.debug.write(f"Wavetable: {i}\n")
+            data = inst.get_wavetable_data()
+
+            # overwrite previous instruments
+            if os.path.exists(filepath):
+                os.remove(filepath)
+
+            with open(filepath, 'wb') as ifile:
+                ifile.write(data)
+
+        ctx.debug.write("-=- End Wavetable Info -=-\n")
+
+        self.WRITTEN_WAVETABLES = True
+
