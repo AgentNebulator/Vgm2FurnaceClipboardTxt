@@ -54,6 +54,7 @@ def blankChannel() -> dict[Cell, str | None | list[str]]:
 class FurnaceLine():
 
     def __init__(self, channels: int):
+        assert channels > 0
         self.channels = [blankChannel() for _ in range(channels)]
 
     def __getitem__(self, key) -> dict[Cell, None]:

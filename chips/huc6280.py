@@ -174,21 +174,14 @@ class HuC6280(Chip):
             case _:
                 self.reportUnknownRegister(register, data, ctx)
 
-    def emit_note(self, channel: Channel, ctx: ContextManager):
-        """Writes the note for the channel's current frequency, skipping writes
-        that don't change the note. Also accounts for noise mode"""
+    def getNoteName(self, channel: Channel) -> str | None:
+        # note that this channel would produce or None if none
         if channel.ORDER >= 4 and bit(channel.noiseControl, 7):
-            noteName = NOTE_NAMES[noiseNoteIndex(channel.noiseControl)]
-        else:
-            hz = hucHz(channel.frequency, self.CLOCK_SPEED)
-            if hz <= 0:
-                return
-            noteName = hzToNoteName(hz)[0]
-
-        if noteName == channel.lastNote:
-            return
-        channel.lastNote = noteName
-        self.writeNote(channel.ORDER, noteName, ctx)
+            return NOTE_NAMES[noiseNoteIndex(channel.noiseControl)]
+        hz = hucHz(channel.frequency, self.CLOCK_SPEED)
+        if hz <= 0:
+            return None
+        return hzToNoteName(hz)[0]
 
     def writeLevels(self, channel: Channel, ctx: ContextManager):
         # Volume and stereo balance go together, see MAME source
@@ -220,14 +213,17 @@ class HuC6280(Chip):
     def flushRow(self, ctx: ContextManager):
         for channel in self.myChannels:
             if channel.pendingNote:
-                inNoiseMode = channel.ORDER >= 4 and bit(channel.noiseControl, 7)
-                # a note at key-on should attack; one mid-sustain should only
-                # change the pitch, which is what EAxx legato does
-                wantLegato = (not channel.keyedOnThisRow) and not inNoiseMode
-                if wantLegato != channel.legatoOn:
-                    channel.legatoOn = wantLegato
-                    self.writeEffect(channel.ORDER, 0xEA, int(wantLegato), ctx)
-                self.emit_note(channel, ctx)
+                noteName = self.getNoteName(channel)
+
+                if noteName is not None and noteName != channel.lastNote:
+                    assert noteName is not None
+                    inNoiseMode = channel.ORDER >= 4 and bit(channel.noiseControl, 7)
+                    wantLegato = (not channel.keyedOnThisRow) and not inNoiseMode # must disable legato for noise mode
+                    if wantLegato != channel.legatoOn:
+                        channel.legatoOn = wantLegato
+                        self.writeEffect(channel.ORDER, 0xEA, int(wantLegato), ctx)
+                    channel.lastNote = noteName
+                    self.writeNote(channel.ORDER, noteName, ctx)
             channel.pendingNote = False
             channel.keyedOnThisRow = False
 
