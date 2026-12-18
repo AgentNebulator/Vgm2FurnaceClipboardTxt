@@ -144,7 +144,7 @@ def hzToNoteName(hz) -> tuple[str, int]:
         rawNoteValue: int = round(exactSemitones)
         rawDetune: float = exactSemitones - rawNoteValue  # -0.5 .. +0.5 semitones
         furnaceDetune: int = min(0xFF, round(0x80 + 0x7F * rawDetune))
-        noteIndex = rawNoteValue + 58  # shift so index 1 == C-0; A-4 lands on 58
+        noteIndex = rawNoteValue + 46 # Furnace uses a weird way of storing octaves, this should be correct
         noteIndex = max(noteIndex, 1)
         noteIndex = min(noteIndex, len(NOTE_NAMES))
         return NOTE_NAMES[noteIndex - 1], furnaceDetune
