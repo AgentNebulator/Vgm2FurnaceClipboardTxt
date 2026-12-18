@@ -70,12 +70,10 @@ def main():
     context.output.write("------\n")
 
     samplePosition: int = 0
-    nextRowSample: int = 0  # This was 300 in the original code, idk why
+    nextRowSample: int = SAMPLES_PER_ROW  # prevents the first row from getting skipped
 
     while True:
-        # TODO: Split this into two loops, one for making a collection of FurnaceLines,
-        #  the second to actually print them. This will enable multi-column effects!
-        #  (If I understand this correctly, this also makes ext 3ch mode viable on YM2203.)
+        #  TODO: ext 3ch mode should now be viable on YM2203.
 
         context.debug.write("---\n")
 
