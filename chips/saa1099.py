@@ -24,8 +24,6 @@ class SAA1099(Chip):
         "1200"  # envelope off
     ]
 
-    PERSISTENT_EFFECTS = {"08", "10", "11", "12"}  # pan, mode, noise freq, envelope
-
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 6, dualChip)
 
@@ -47,6 +45,8 @@ class SAA1099(Chip):
         self.overallVolume = [-1] * self.CHANNELS
         self.effectPanL = [-1] * self.CHANNELS
         self.effectPanR = [-1] * self.CHANNELS
+
+        self.PERSISTENT_EFFECTS = Chip.BASE_PERSISTENT_EFFECTS | {"10", "11", "12"} # mode, noise freq, envelope (pan is already handled by base)
 
     def envelopeEnable(self, generator: int) -> bool:
         """bit 7 of the bitmask: envelope generator on/off. MAME m_env_enable."""
@@ -101,12 +101,7 @@ class SAA1099(Chip):
 
 
         self.debugPrintCommand(register, data, dual, ctx)
-
-        if dual and not self.DUAL:
-            raise SystemExit(
-                f"Malformed!!! Not dual chip, but writing to register {
-                register}."
-            )
+        self.dualSanityCheck(register, dual)
 
         eachBitOfData: list[bool] = [bool((data >> i) & 1) for i in range(8)]
 
@@ -119,7 +114,6 @@ class SAA1099(Chip):
             rightAmplitude = data >> 4  # high nybble
 
             self.amplitudes[channel] = (leftAmplitude, rightAmplitude)
-
             # Panning effect should always have one be 0xF for readability
             if leftAmplitude >= rightAmplitude:
                 newVolume, newEffectPanL = leftAmplitude, 0xF

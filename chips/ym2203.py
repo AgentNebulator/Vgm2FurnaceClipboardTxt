@@ -120,7 +120,6 @@ class OPNInstrument(Instrument):
 class YM2203(Chip):
     NAME = "YM2203"
     INSTRUMENT_OUTPUT = True
-    PERSISTENT_EFFECTS = set()  # only emits 60xx, a key-on retrigger
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 6, dualChip)
@@ -146,12 +145,7 @@ class YM2203(Chip):
         dual = cmd == 0xA5
 
         self.debugPrintCommand(register, data, dual, ctx)
-
-        if dual and not self.DUAL:
-            raise SystemExit(
-                f"Malformed!!! Not dual chip, but writing to register {
-                    register}."
-            )
+        self.dualSanityCheck(register, dual)
 
         match register:
             # frequencies, psg channels

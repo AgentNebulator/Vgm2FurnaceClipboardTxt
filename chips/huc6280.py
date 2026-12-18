@@ -1,7 +1,7 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
 from chips.base import Chip, bit, Wavetable
-from furnacehelper import Cell, NOTE_NAMES, hzToNoteName
+from furnacehelper import NOTE_NAMES, hzToNoteName
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
@@ -23,6 +23,11 @@ def noiseNoteIndex(noiseControl: int) -> int:
     # Can pass this into the Furnace notenames to get proper noise
     return ((noiseControl & 0x1F) - FURNACE_NOTE_OFFSET) % 32 + 32
 
+
+# Attentuation curve lookup table from MAME
+SCALE_TAB = [0x00, 0x03, 0x05, 0x07, 0x09, 0x0B, 0x0D, 0x0F,
+             0x10, 0x13, 0x15, 0x17, 0x19, 0x1B, 0x1D, 0x1F]
+
 class Channel:
 
     def __init__(self, order):
@@ -43,12 +48,13 @@ class Channel:
         self.legatoOn = False  # what we last told Furnace
         self.keyedOnThisRow = False  # whether this row's note is a real attack
 
+        self.lastVolume = None
+
 class HuC6280(Chip):
     NAME = "HuC6280"
-    PERSISTENT_EFFECTS = {"10", "11", "12", "13", "17", "EA"}
     # wave, noise mode, lfo setup, lfo speed, LEGACY sample mode
 
-    FURNACE_DEFAULT_EFFECTS = ["1100"] # noise mode off
+    FURNACE_DEFAULT_EFFECTS = ["08FF", "1100"] # center panning full volume, noise mode off
 
     VOLUME_ZERO_IS_NOTE_OFF = False # bit 7 of 0x04 is the real key-off
     WAVETABLE_OUTPUT = True
@@ -65,31 +71,9 @@ class HuC6280(Chip):
         self.wavetables: dict[tuple[int, ...], int] = {}
         self.myChannels: list[Channel] = [Channel(i) for i in range(self.CHANNELS)]
 
-    def waveIndexFor(self, channel: Channel) -> int:
-        # give each waveform an index, which is same as order of .fuw writes
-        key = tuple(channel.waveform)
-        if key not in self.wavetables:
-            self.wavetables[key] = len(self.wavetables)
-        return self.wavetables[key]
+        self.PERSISTENT_EFFECTS = Chip.BASE_PERSISTENT_EFFECTS | {"10", "11", "12", "13", "17", "EA"}
 
-    def flushRow(self, ctx: ContextManager):
-        for channel in self.myChannels:
-            if channel.pendingNote:
-                # a note at key-on should attack; one mid-sustain should only
-                # change the pitch, which is what EAxx legato does
-                wantLegato = not channel.keyedOnThisRow
-                if wantLegato != channel.legatoOn:
-                    channel.legatoOn = wantLegato
-                    self.writeEffect(channel.ORDER, 0xEA, int(wantLegato), ctx)
-                self.emit_note(channel, ctx)
-            channel.pendingNote = False
-            channel.keyedOnThisRow = False
-
-    def finishUp(self, ctx: ContextManager):
-        waves = [Wavetable(list(samples), 31, f"{self.NAME} wave {index:02}")
-                 for samples, index in self.wavetables.items()]
-        if waves:
-            self.write_wavetable_files(waves, ctx)
+        self.was_global_balance_set = False
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         register = operands[0]
@@ -99,12 +83,7 @@ class HuC6280(Chip):
         # TODO define dual
 
         self.debugPrintCommand(register, data, dual, ctx)
-
-        if dual and not self.DUAL:
-            raise SystemExit(
-                f"Malformed!!! Not dual chip, but writing to register {
-                register}."
-            )
+        self.dualSanityCheck(register, dual)
 
         # TODO idk if this chip even has dual capability but this line should change if so
         selectedChannel = self.myChannels[self.channelSelect]
@@ -117,6 +96,10 @@ class HuC6280(Chip):
             case 0x01:
                 # global balance
                 self.balance = data
+                if data != 0xFF:
+                    print(f"Warning: Furnace doesn't support {self.NAME} global balance settings,"
+                          f"other than the default 0xFF.")
+                self.was_global_balance_set = True
             case 0x02:
                 # channel frequency (LSB)
                 # math is literally copied from mame
@@ -128,13 +111,13 @@ class HuC6280(Chip):
                 selectedChannel.pendingNote = True
             case 0x04:
                 # channel control(key - on, DDA mode, volume)
-                self.writeVolume(selectedChannel.ORDER, data & 0x1f, ctx)
 
                 if bit(selectedChannel.control, 6) and bit(~data, 6):
                     selectedChannel.index = 0
                     # DDA rewind, bit going from 1 to 0
                 if bit(~selectedChannel.control, 7) and bit(data, 7):
                     # this is key on, bit going from 0 to 1
+                    selectedChannel.lastVolume = None # visually nice to emit volume again
                     selectedChannel.keyedOnThisRow = True
                     selectedChannel.tick = selectedChannel.frequency
                     selectedChannel.lastNote = None
@@ -147,13 +130,14 @@ class HuC6280(Chip):
                     selectedChannel.lastNote = None
 
                 selectedChannel.control = data
-
+                self.writeLevels(selectedChannel, ctx)
                 # Cache channel enable flag
                 self.enabled &= ~(1 << self.channelSelect)
                 self.enabled |= bit(data, 7) << self.channelSelect
             case 0x05:
                 # channel balance
                 selectedChannel.balance = data
+                self.writeLevels(selectedChannel, ctx)
             case 0x06:
                 # channel waveform data
                 match selectedChannel.control & 0x40:
@@ -205,4 +189,50 @@ class HuC6280(Chip):
         if noteName == channel.lastNote:
             return
         channel.lastNote = noteName
-        self.write(channel.ORDER, Cell.NOTE, noteName, ctx)
+        self.writeNote(channel.ORDER, noteName, ctx)
+
+    def writeLevels(self, channel: Channel, ctx: ContextManager):
+        # Volume and stereo balance go together, see MAME source
+        left = (channel.balance >> 4) & 0x0F
+        right = channel.balance & 0x0F
+        volume = channel.control & 0x1F
+
+        # TODO doublecheck all this
+        if left == right:
+            # symmetric balance
+            volume = max(0, min(0x1F, volume + SCALE_TAB[left] - 0x1F))
+            panning = 0xFF
+        else:
+            panning = channel.balance
+
+        if volume != channel.lastVolume:
+            channel.lastVolume = volume
+            self.writeVolume(channel.ORDER, volume, ctx)
+
+        self.writeEffect(channel.ORDER, 0x08, panning, ctx)
+
+    def waveIndexFor(self, channel: Channel) -> int:
+        # give each waveform an index, which is same as order of .fuw writes
+        key = tuple(channel.waveform)
+        if key not in self.wavetables:
+            self.wavetables[key] = len(self.wavetables)
+        return self.wavetables[key]
+
+    def flushRow(self, ctx: ContextManager):
+        for channel in self.myChannels:
+            if channel.pendingNote:
+                # a note at key-on should attack; one mid-sustain should only
+                # change the pitch, which is what EAxx legato does
+                wantLegato = not channel.keyedOnThisRow
+                if wantLegato != channel.legatoOn:
+                    channel.legatoOn = wantLegato
+                    self.writeEffect(channel.ORDER, 0xEA, int(wantLegato), ctx)
+                self.emit_note(channel, ctx)
+            channel.pendingNote = False
+            channel.keyedOnThisRow = False
+
+    def finishUp(self, ctx: ContextManager):
+        waves = [Wavetable(list(samples), 31, f"{self.NAME} wave {index:02}")
+                 for samples, index in self.wavetables.items()]
+        if waves:
+            self.write_wavetable_files(waves, ctx)

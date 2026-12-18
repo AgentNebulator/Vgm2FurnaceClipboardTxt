@@ -44,6 +44,9 @@ class Wavetable:
 def bit(data: int, bitIndex: int) -> int:
     return (data >> bitIndex) & 1
 
+
+
+
 class Chip:
     """Common interface for all the chip handlers."""
 
@@ -58,9 +61,10 @@ class Chip:
 
     # Effects you don't need to place on row one cuz they match Furnace's default
     FURNACE_DEFAULT_EFFECTS = []
-    PERSISTENT_EFFECTS: set[str] = set()
 
     VOLUME_ZERO_IS_NOTE_OFF: bool = True # most but not all chips
+
+    BASE_PERSISTENT_EFFECTS: set[str] = {"08"}  # panning is always persistent across all chips
 
     def __init__(self, clock_speed: int, base_channels: int, dual_chip: bool):
         self.CLOCK_SPEED: int = clock_speed
@@ -68,12 +72,21 @@ class Chip:
         self.BASE_CHANNELS: int = base_channels  # channels of a single chip
         self.CHANNELS: int = self.BASE_CHANNELS * (self.DUAL+1)
 
+        # helper variables for writing panning to furnace without dupes
+        # not used for chips without panning obviously
+        self.overallVolume = [-1] * self.CHANNELS
+        self.effectPanL = [-1] * self.CHANNELS
+        self.effectPanR = [-1] * self.CHANNELS
+        self.PERSISTENT_EFFECTS = set(getattr(self, "PERSISTENT_EFFECTS", ())) | self.BASE_PERSISTENT_EFFECTS
+
     # For super nice object oriented cleanness, i wonder if it would make sense to have like
     # a "channel" class that it has instead of having a bunch of variables that get indexed by channel
     # This is how MAME does it already. However, this refactor would be really scary so not doing it myself
     # at least not right now.):
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
+        # TODO: There's a lot of reused code in the subclass implementations, maybe there could be a shared wrapper
+        #  that calls stuff like dualSanityCheck and gets the register and data from operands?
         raise NotImplementedError(
             f"{type(self).__name__} has no parse_command yet")
 
@@ -87,16 +100,22 @@ class Chip:
     def write(self, channel: int, cell: Cell, data: str, ctx: ContextManager):
         ctx.writeCell((self.NAME, channel), cell, data)
 
+    def writeNote(self, channel: int, noteName: str, ctx: ContextManager, instrument=-1):
+        # Writes a note manually
+        self.write(channel, Cell.NOTE, f"{noteName}", ctx)
+
     def writeNoteFromHz(self, channel: int, hz: float, ctx: ContextManager, instrument=-1):
         noteName, detune = hzToNoteName(hz)
         # Writes note plus instrument. Maybe change this logic later...
-        self.write(channel, Cell.NOTE, f"{noteName}", ctx)
+        self.writeNote(channel, noteName, ctx)
 
         if instrument >= 0:
             # Could possibly put the instrument part into a different function, not sure if needed.
             self.write(channel, Cell.INSTRUMENT, f"{instrument:02X}", ctx)
         # TODO: Detune is currently discarded cuz the math isn't correct yet...
         #  it doesn't handle original chip deviation from standard tuning
+        if detune != 80:
+            ctx.debug.write(f"Warning, discarded detune E5{detune:02X} because detune isn't implemented")
         # self.write(channel, "effect", f"E5{detune:02X}", ctx)
 
     def writeNoteOff(self, channel: int, ctx: ContextManager):
@@ -142,7 +161,7 @@ class Chip:
                 return True  # already placed somewhere in the range this row
 
         target = min(channelRange,
-                     key=lambda c: len(ctx.currentLine.getEffects(ch)))
+                     key=lambda c: len(ctx.currentLine.getEffects(c)))
         ctx.debug.write(f"Placing {value} on channel {target} of {channelRange}\n")
         self.writeEffect(target, effectName, effectParameter, ctx)
         return True
@@ -193,6 +212,13 @@ class Chip:
         ctx.debug.write("-=- End Wavetable Info -=-\n")
 
         self.WRITTEN_WAVETABLES = True
+
+    def dualSanityCheck(self, register: int, isDualCommand: bool):
+        if isDualCommand and not self.DUAL:
+            raise SystemExit(
+                f"Malformed!!! Not dual chip, but writing to register {
+                register:02X}."
+            )
 
     def debugPrintCommand(self, register: int, data: int, dual: bool, ctx: ContextManager):
         if SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG:

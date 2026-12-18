@@ -29,7 +29,6 @@ def pokeyHz(audioFrequency, clock, divider, offset):
 
 class Pokey(Chip):
     NAME = "Pokey"
-    PERSISTENT_EFFECTS = {"10", "11"}      # waveform, AUDCTL
 
     FURNACE_DEFAULT_EFFECTS = [
         "1005",  # square
@@ -48,6 +47,8 @@ class Pokey(Chip):
         self.audctl_dual: int = 0
 
         self.lastWave: list[int] = [-1] * self.CHANNELS
+
+        self.PERSISTENT_EFFECTS = Chip.BASE_PERSISTENT_EFFECTS | {"10", "11"}   # waveform, AUDCTL
 
     def audctlFor(self, channel: int) -> int:
         # AUDCTL is per-chip, pick the one that owns this channel.
@@ -107,12 +108,7 @@ class Pokey(Chip):
         register = (register & ~0x80)
 
         self.debugPrintCommand(register, data, dual, ctx)
-
-        if dual and not self.DUAL:
-            raise SystemExit(
-                f"Malformed!!! Not dual chip, but writing to register {
-                    register}."
-            )
+        self.dualSanityCheck(register, dual)
 
         # AUDF, one register per channel (0x00, 0x02, 0x04, 0x06)
         if register in (0x00, 0x02, 0x04, 0x06):
