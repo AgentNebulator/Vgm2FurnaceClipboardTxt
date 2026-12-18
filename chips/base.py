@@ -87,7 +87,6 @@ class Chip:
             raise SystemExit(f"{self.NAME} ch{channel}: effect parameter {
                              effectParameter:#x} out of range")
 
-
         value = formatEffect(effectName, effectParameter)
         self.write(channel, Cell.EFFECT, value, ctx)
         return True
@@ -103,7 +102,8 @@ class Chip:
 
         target = min(channelRange,
                      key=lambda ch: len(ctx.currentLine.getEffects(ch)))
-        ctx.debug.write(f"Placing {value} on channel {target} of {channelRange}\n")
+        ctx.debug.write(f"Placing {value} on channel {
+                        target} of {channelRange}\n")
         self.writeEffect(target, effectName, effectParameter, ctx)
         return True
 

@@ -94,7 +94,7 @@ class ContextManager():
         self.totalSamples = int.from_bytes(self.headers[0x18:0x1C], "little")
 
         self.currentLine = FurnaceLine(self.totalChannels)
-        self.lines: list[FurnaceLine] = [] # ALL ROWS!
+        self.lines: list[FurnaceLine] = []  # ALL ROWS!
 
         self.collisions: dict[Cell, int] = {
             Cell.NOTE: 0,
@@ -129,7 +129,8 @@ class ContextManager():
             if value[0:2] in self.chips[chipName].PERSISTENT_EFFECTS:
                 key = (index, value[0:2])
                 if self.lastEffect.get(key) == value:
-                    self.debug.write(f"Skipping redundant {value} on ch{index}\n")
+                    self.debug.write(f"Skipping redundant {
+                                     value} on ch{index}\n")
                     return
                 self.lastEffect[key] = value
             self.currentLine.addEffect(index, value)
@@ -165,7 +166,8 @@ class ContextManager():
         if max(effectColumns) > 8:
             print(f"WARNING: {max(effectColumns)} effect columns needed, "
                   f"but Furnace allows 8. Extra effects will be dropped.")
-        effectColumns = [min(c, 8) for c in effectColumns] # drop extra columns
+        effectColumns = [min(c, 8)
+                         for c in effectColumns]  # drop extra columns
         for rowIndex, line in enumerate(self.lines):
             if rowIndex % PATTERN_SIZE == 0:
                 self.writeNewPattern(rowIndex // PATTERN_SIZE)
@@ -192,7 +194,8 @@ class ContextManager():
             effects = line.getEffects(column)
             if default in effects:
                 effects.remove(default)
-                self.debug.write(f"Stripped default {default} from ch{column} on row 0\n")
+                self.debug.write(f"Stripped default {
+                                 default} from ch{column} on row 0\n")
 
     def close(self):
         self.input.close()

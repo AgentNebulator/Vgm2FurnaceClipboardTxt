@@ -11,13 +11,18 @@ def ssgHz(period, clock, divider=32):
     return 0 if period < 1 else clock / (divider * period)
 
 
-# TODO: DEFINITELY BROKEN!
 def fmHz(fnum: int, block: int, clock: int) -> float:
-    return fnum * (2 ** block) * (clock / 144) / (2 ** 20)
+    # extremely scary that the block is not necessary at all
+    # tested with a VGM exported from furnace, containing every note
+    # all of them were correct
+    return (fnum * (clock / 144) / (2 ** 20))
 
 
 # internal order differs from expected order
 OPERATOR_INDEXES: list[int] = [0, 2, 1, 3]
+
+SSG_CHANNELS = [3, 4, 5]
+SSG_CHANNELS_DUAL = [9, 10, 11]
 
 
 # Main sources:
@@ -68,7 +73,8 @@ class OPNInstrument(Instrument):
         offset = 17
         op_block = 8
 
-        # doesn't use OPERATOR_INDEXES because .fui has the same internal order
+        # doesn't use OPERATOR_INDEXES because
+        # .fui has the same internal order:
         # 0, 2, 1, 3
         for op in range(4):
             index = offset + (op * op_block)
@@ -125,8 +131,8 @@ class YM2203(Chip):
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 6, dualChip)
 
-        self.psg_freqs: list[int] = [0] * self.CHANNELS
-        self.psg_vols: list[int] = [0] * self.CHANNELS
+        self.ssg_freqs: list[int] = [0] * self.CHANNELS
+        self.ssg_vols: list[int] = [0] * self.CHANNELS
 
         self.fm_num_high: list[int] = [0] * self.CHANNELS
         self.fm_num_low: list[int] = [0] * self.CHANNELS
@@ -155,13 +161,28 @@ class YM2203(Chip):
             )
 
         match register:
-            # frequencies, psg channels
+            # frequencies, ssg channels
             case _ if 0x00 <= register <= 0x05:
                 self.set_ssg_freq(register, data, dual, ctx)
 
-            # volume, psg channels
+            # noise frequency, ssg channels
+            case 0x6:
+                self.set_ssg_noise(register, data, dual, ctx)
+
+            # enable/disable noise and tone, ssg channels
+            case 0x7:
+                self.set_ssg_mode(register, data, dual, ctx)
+
+            # volume, ssg channels
             case _ if 0x08 <= register <= 0x0A:
                 self.set_ssg_vol(register, data, dual, ctx)
+
+            # ssg envelope period
+            case _ if 0x0B <= register <= 0x0C:
+                self.set_ssg_env(register, data, dual, ctx)
+
+            case 0x0D:
+                self.set_ssg_env_shape(register, data, dual, ctx)
 
             # mode set & timer control
             case 0x27:
@@ -197,6 +218,7 @@ class YM2203(Chip):
 
                 self.set_fm_freq(register, data, dual, ctx)
 
+            # frequencies, extended / csm 3rd channel
             case _ if 0xA8 <= register <= 0xAE:
                 ctx.debug.write(
                     "Write to extended 3rd channel mode registers (ignored).\n"
@@ -209,27 +231,74 @@ class YM2203(Chip):
     def set_ssg_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = int(reg >> 1) + 3 + (dual*6)
         if reg % 2 == 0:
-            self.psg_freqs[ch] = (
-                (self.psg_freqs[ch] & 0xF00) | (
+            self.ssg_freqs[ch] = (
+                (self.ssg_freqs[ch] & 0xF00) | (
                     data & 0x0FF)       # - fine
             )
         else:
-            self.psg_freqs[ch] = (
+            self.ssg_freqs[ch] = (
                 # - coarse
-                ((data << 8) & 0xF00) | (self.psg_freqs[ch] & 0x0FF)
+                ((data << 8) & 0xF00) | (self.ssg_freqs[ch] & 0x0FF)
             )
 
-        hz = ssgHz(self.psg_freqs[ch], self.CLOCK_SPEED)
+        hz = ssgHz(self.ssg_freqs[ch], self.CLOCK_SPEED)
         if hz > 0:
-            self.writeNoteFromHz(ch, hz, ctx, 4)
+            self.writeNoteFromHz(ch, hz, ctx)
+
+    def set_ssg_noise(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+        ssg_noise = data & 0b0001_1111
+
+        ch_range = SSG_CHANNELS if not dual else SSG_CHANNELS_DUAL
+
+        if not dual:
+            self.place_effect(
+                ch_range,
+                21, f"{ssg_noise:02X}", ctx
+            )
+        else:
+            self.place_effect(
+                ch_range,
+                21, f"{ssg_noise:02X}", ctx
+            )
+
+    def set_ssg_mode(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+        ssg_noise_channels = (data & 0b00111000) >> 3
+        ssg_tone_channels = data & 0b00000111
+
+        for ch in range(3):
+            noise = ssg_noise_channels & (2 ** ch)
+            tone = ssg_tone_channels & (2 ** ch)
+
+            # TODO: furnace effect implies you can disable the envelope,
+            # but i can't find the corresponding register
+            # for now assume SSG envelope is always disabled
+            effect = ((noise << 1) + tone)  # + 4  # env offset
+
+            self.place_effect(
+                [ch+self.get_dual_offset(dual)],
+                20, effect, ctx
+            )
 
     def set_ssg_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = (reg >> 3) + 3 + (dual*6)
-        self.psg_vols[ch] = data & 0b00001111   # low nybble
-        self.writeVolume(ch, self.psg_vols[ch], ctx)
+        self.ssg_vols[ch] = data & 0b00001111   # low nybble
+        self.writeVolume(ch, self.ssg_vols[ch], ctx)
+
+    def set_ssg_env(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+        channels = SSG_CHANNELS if not dual else SSG_CHANNELS_DUAL
+        effect_num = 23 if reg == 0x0B else 24
+
+        self.place_effect(channels, effect_num, data)
+
+    def set_ssg_env_shape(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+        channels = SSG_CHANNELS if not dual else SSG_CHANNELS_DUAL
+        # lower nybble 0 disables envelope for the channel
+        effect = data << 4 + 0
+
+        self.place_effect(channels, 22, effect, ctx)
 
     def write_fm_note(self, ch: int, dual: bool, ctx: ContextManager):
-        instrument = ch if not dual else ch-2
+        instrument = ch if not dual else ch-3
 
         hz = fmHz(self.fm_freqs[ch], self.fm_block[ch], self.CLOCK_SPEED)
         if hz > 0:
@@ -246,8 +315,7 @@ class YM2203(Chip):
         self.fm_w[ch] = self.fm_num_low[ch] + \
             ((self.fm_num_high[ch] & 0b00000111) << 8)
         self.fm_block[ch] = (self.fm_num_high[ch] & 0b00111000) >> 3
-        self.fm_freqs[ch] = self.fm_w[ch] * \
-            (2**self.fm_block[ch])
+        self.fm_freqs[ch] = self.fm_w[ch] * (2**self.fm_block[ch])
 
         # note is normally written when Key On/Off is sent using op mask
         # so this only writes if the op mask is enabled

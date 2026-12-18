@@ -144,7 +144,7 @@ def main():
             context.chips[relevantChip].parse_command(
                 command, operands, context)
 
-    context.endRow() # one last time just in case
+    context.endRow()  # one last time just in case
 
     if context.totalSamples and samplePosition != context.totalSamples:
         warning = f"WARNING Frame count mismatch ({samplePosition} frames counted vs. {
@@ -157,14 +157,14 @@ def main():
         print(f"{totalCollisions} writes collided and weren't included in the transcription.\nSpecifically:")
         for key, value in context.collisions.items():
             print(key, value)
-        print(f"If this is noticeable in playback, try a smaller --samples-per-row,\n"
-              f"or inspect the debug log to find the specific things to add in yourself.")
+        print("If this is noticeable in playback, try a smaller --samples-per-row,\n"
+              "or inspect the debug log to find the specific things to add in yourself.")
         # This includes detune so idk
 
     effectColumns = context.render()
     wide = [(ch, n) for ch, n in enumerate(effectColumns) if n > 1]
     if wide:
-        print("Before pasting, set these channels' effect columns in Furnace,"
+        print("Before pasting, set these channels' effect columns in Furnace, "
               "otherwise they won't paste in properly:")
         for ch, n in wide:
             print(f"  channel {ch}: {n}")
