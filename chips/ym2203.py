@@ -162,6 +162,7 @@ class YM2203(Chip):
         self.fm_op_masks: list[int] = [0] * self.CHANNELS
 
         self.fm_channels = [0, 1, 2] + ([6, 7, 8] if self.DUAL else [])
+        self.WRITTEN_INSTRUMENTS = [False for _ in self.fm_channels]
         self.fm_instruments: list[OPNInstrument] = [
             OPNInstrument() for _ in self.fm_channels]
 
@@ -231,10 +232,6 @@ class YM2203(Chip):
 
             # frequencies, fm channels
             case _ if 0xA0 <= register <= 0xA6:
-                # write on the first note set
-                if not self.WRITTEN_INSTRUMENTS:
-                    self.write_instrument_files(self.fm_instruments, ctx)
-
                 self.set_fm_freq(register, data, dual, ctx)
 
             # frequencies, extended / csm 3rd channel
@@ -348,11 +345,16 @@ class YM2203(Chip):
         self.place_effect(channels, 0x22, effect, ctx)
 
     def write_fm_note(self, ch: int, dual: bool, ctx: ContextManager):
-        instrument = ch if not dual else ch-3
+        inst = ch if not dual else ch-3
+
+        # write on the first note set
+        if not self.WRITTEN_INSTRUMENTS[ch]:
+            self.write_instrument_file(inst, self.fm_instruments[ch], ctx)
+            self.WRITTEN_INSTRUMENTS[ch] = True
 
         hz = fmHz(self.fm_freqs[ch], self.fm_block[ch], self.CLOCK_SPEED)
         if hz > 0:
-            self.writeNoteFromHz(ch, hz, ctx, instrument)
+            self.writeNoteFromHz(ch, hz, ctx, inst)
 
     def set_fm_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = (reg & 0b00000011) + (dual*6)

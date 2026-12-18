@@ -20,8 +20,7 @@ class Chip:
     Cell = Cell
 
     NAME: str  # name of the chip
-    INSTRUMENT_OUTPUT: bool = False    # whether the chip makes .fui files
-    WRITTEN_INSTRUMENTS: bool = False  # whether the chip has already made .fui files
+    INSTRUMENT_OUTPUT: bool = False       # whether the chip makes .fui files
 
     # Effects you don't need to place on row one cuz they match Furnace's default
     FURNACE_DEFAULT_EFFECTS = []
@@ -93,8 +92,6 @@ class Chip:
 
     def place_effect(self, channelRange: list[int], effectName: int, effectParameter: int, ctx: ContextManager) -> bool:
         # Places an effect in any of a range of channels, opting for the least wide one
-        print(effectName, effectParameter)
-
         value = formatEffect(effectName, effectParameter)
 
         for ch in channelRange:
@@ -108,22 +105,18 @@ class Chip:
         self.writeEffect(target, effectName, effectParameter, ctx)
         return True
 
-    def write_instrument_files(self, instruments: list[Instrument], ctx: ContextManager):
-        ctx.debug.write("-=- Instrument Info -=-\n\n")
+    def write_instrument_file(self, inst: int, instrument: Instrument, ctx: ContextManager):
+        ctx.debug.write(f"-=- Instrument {inst} -=-\n\n")
 
-        for i, inst in enumerate(instruments):
-            filepath = f"{
-                ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{i:02}.fui"
-            ctx.debug.write(f"Channel: {i}\n")
-            data = inst.get_instrument_data(ctx)
+        filepath = f"{
+            ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{inst:02}.fui"
+        data = instrument.get_instrument_data(ctx)
 
-            # overwrite previous instruments
-            if os.path.exists(filepath):
-                os.remove(filepath)
+        # overwrite previous instruments
+        if os.path.exists(filepath):
+            os.remove(filepath)
 
-            with open(filepath, 'wb') as ifile:
-                ifile.write(data)
+        with open(filepath, 'wb') as ifile:
+            ifile.write(data)
 
-        ctx.debug.write("-=- End Instrument Info -=-\n")
-
-        self.WRITTEN_INSTRUMENTS = True
+        ctx.debug.write(f"-=- End Instrument {inst} -=-\n")
