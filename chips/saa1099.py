@@ -99,8 +99,8 @@ class SAA1099(Chip):
         dual: bool = bool(register & 0x80)
         register = (register & ~0x80)
 
-        ctx.debug.write(f"SAA1099 write: reg {register:#02x}, "
-                        f"data {data:08b} (dual: {dual})\n")
+
+        self.debugPrintCommand(register, data, dual, ctx)
 
         if dual and not self.DUAL:
             raise SystemExit(
@@ -215,7 +215,7 @@ class SAA1099(Chip):
                 for channel in self.get_channel_range(dual):
                     self.amplitudes[channel] = (0,0)
         else:
-            ctx.debug.write(f"unknown register {register:02X}")
+            self.reportUnknownRegister(register, data, ctx)
 
         # emit mode changed
         for ch in self.get_channel_range(dual):

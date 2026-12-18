@@ -145,8 +145,7 @@ class YM2203(Chip):
 
         dual = cmd == 0xA5
 
-        ctx.debug.write(f"YM2203 write: reg {register:#02x}, "
-                        f"data {data:08b} (dual: {dual})\n")
+        self.debugPrintCommand(register, data, dual, ctx)
 
         if dual and not self.DUAL:
             raise SystemExit(
@@ -204,7 +203,7 @@ class YM2203(Chip):
 
             case _:
                 # TODO: handle the rest (well, the relevant ones)
-                ctx.debug.write("Unsupported register write!\n")
+                self.reportUnknownRegister(register, data, ctx)
 
     def set_ssg_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = int(reg >> 1) + 3 + (dual*6)

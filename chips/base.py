@@ -7,6 +7,8 @@ if TYPE_CHECKING:
     # jank way to avoid circular dependency
     from context import ContextManager
 
+# This clutters up the debug like crazy, disabling it
+SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG = False
 
 class Instrument:
     def get_instrument_data(self, ctx: ContextManager) -> bytearray:
@@ -191,4 +193,12 @@ class Chip:
         ctx.debug.write("-=- End Wavetable Info -=-\n")
 
         self.WRITTEN_WAVETABLES = True
+
+    def debugPrintCommand(self, register: int, data: int, dual: bool, ctx: ContextManager):
+        if SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG:
+            ctx.debug.write(f"{self.NAME} write: reg {register:#02x}, "
+                        f"data {data:08b} (dual: {dual})\n")
+
+    def reportUnknownRegister(self, register: int, data: int, ctx: ContextManager):
+        ctx.debug.write(f"unknown {self.NAME} register {register:02X} (data written was {data:02X})")
 

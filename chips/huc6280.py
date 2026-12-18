@@ -98,8 +98,7 @@ class HuC6280(Chip):
         dual = False
         # TODO define dual
 
-        ctx.debug.write(f"{self.NAME} write: reg {register:#02x}, "
-                        f"data {data:08b} (dual: {dual})\n")
+        self.debugPrintCommand(register, data, dual, ctx)
 
         if dual and not self.DUAL:
             raise SystemExit(
@@ -190,7 +189,7 @@ class HuC6280(Chip):
                 self.lfoControl = data
                 self.place_effect(self.get_channel_range(dual), 0x12, data, ctx)
             case _:
-                ctx.debug.write(f"unknown register {register:02X}")
+                self.reportUnknownRegister(register, data, ctx)
 
     def emit_note(self, channel: Channel, ctx: ContextManager):
         """Writes the note for the channel's current frequency, skipping writes

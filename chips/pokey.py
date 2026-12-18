@@ -106,8 +106,7 @@ class Pokey(Chip):
         dual: bool = bool(register & 0x80)
         register = (register & ~0x80)
 
-        ctx.debug.write(f"Pokey write: reg {register:#02x}, "
-                        f"data {data:08b} (dual: {dual})\n")
+        self.debugPrintCommand(register, data, dual, ctx)
 
         if dual and not self.DUAL:
             raise SystemExit(
@@ -156,7 +155,7 @@ class Pokey(Chip):
                 self.emit_note(channel, ctx)
             self.place_effect(self.get_channel_range(dual), 0x11, data, ctx)
         else:
-            ctx.debug.write("Unsupported register write!\n")
+            self.reportUnknownRegister(register, data, ctx)
 
     def emit_note(self, channel: int, ctx: ContextManager):
         """Pokey needs BOTH AUDF and AUDC before a pitch means anything, and songs

@@ -91,6 +91,7 @@ class FurnaceLine():
         return -1
 
     def removeEffectSlot(self, ch: int, slot: int):
+        # Find an effect and remove it.
         effectsChannel = self.getEffects(ch)
         effectsChannel.pop(slot)
 
