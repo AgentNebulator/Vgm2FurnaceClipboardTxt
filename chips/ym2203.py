@@ -135,7 +135,15 @@ class SSGMode(StrEnum):
 class YM2203(Chip):
     NAME = "YM2203"
     INSTRUMENT_OUTPUT = True
-    PERSISTENT_EFFECTS = set()  # only emits 60xx, a key-on retrigger
+
+    FURNACE_DEFAULT_EFFECTS = [
+        "2000",  # SSG tone on, noise off, env off
+        "600F",  #
+    ]
+
+    PERSISTENT_EFFECTS = {
+        "20"  # SSG channel mode
+    }
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 6, dualChip)
@@ -162,9 +170,10 @@ class YM2203(Chip):
         self.fm_op_masks: list[int] = [0] * self.CHANNELS
 
         self.fm_channels = [0, 1, 2] + ([6, 7, 8] if self.DUAL else [])
-        self.WRITTEN_INSTRUMENTS = [False for _ in self.fm_channels]
+        self.WRITTEN_INSTRUMENTS: list[bool] = [
+            False for _ in range(self.CHANNELS)]
         self.fm_instruments: list[OPNInstrument] = [
-            OPNInstrument() for _ in self.fm_channels]
+            OPNInstrument() for _ in range(self.CHANNELS)]
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         register = operands[0]
@@ -246,6 +255,7 @@ class YM2203(Chip):
 
     def set_ssg_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = int(reg >> 1) + 3 + (dual*6)
+
         if reg % 2 == 0:
             self.ssg_freqs[ch] = (
                 (self.ssg_freqs[ch] & 0xF00) | (
@@ -267,15 +277,9 @@ class YM2203(Chip):
         ch_range = SSG_CHANNELS if not dual else SSG_CHANNELS_DUAL
 
         if not dual:
-            self.place_effect(
-                ch_range,
-                0x21, f"{ssg_noise:02X}", ctx
-            )
+            self.place_effect(ch_range, 0x21, ssg_noise, ctx)
         else:
-            self.place_effect(
-                ch_range,
-                0x21, f"{ssg_noise:02X}", ctx
-            )
+            self.place_effect(ch_range, 0x21, ssg_noise, ctx)
 
     def set_ssg_mixer(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ssg_noise = (data & 0b00111000) >> 3
@@ -332,7 +336,7 @@ class YM2203(Chip):
         channels = SSG_CHANNELS if not dual else SSG_CHANNELS_DUAL
         effect_num = 0x23 if reg == 0x0B else 0x24
 
-        self.place_effect(channels, effect_num, data)
+        self.place_effect(channels, effect_num, data, ctx)
 
     def set_ssg_env_shape(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         channels = SSG_CHANNELS if not dual else SSG_CHANNELS_DUAL
@@ -369,7 +373,7 @@ class YM2203(Chip):
         self.fm_block[ch] = (self.fm_num_high[ch] & 0b00111000) >> 3
         self.fm_freqs[ch] = self.fm_w[ch] * (2**self.fm_block[ch])
 
-        # note is normally written when Key On/Off is sent using op mask
+        # a note is normally written when Key On/Off is sent using op mask
         # so this only writes if the op mask is enabled
         if self.fm_op_masks[ch] != 0x0:
             self.write_fm_note(ch, dual, ctx)
