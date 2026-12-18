@@ -456,7 +456,7 @@ class YM2203(Chip):
                 self.fm_instruments[ch].ssg_envelope[op] = ssg_envelope
 
                 ctx.debug.write(f"{ssg_envelope=}\n")
-            case 0xA:  # feedback and algorithm (applies to all operators)
+            case 0xB:  # feedback and algorithm (applies to all operators)
                 feedback = (data & 0b000111000) >> 3
                 algorithm = data & 0b00000111
 
