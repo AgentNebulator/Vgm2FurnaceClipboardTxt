@@ -225,7 +225,7 @@ class YM2203(Chip):
                 )
 
             case _:
-                # TODO: handle the rest (well, the relevant ones)
+                # I think all the relevant rest of them are handled?
                 ctx.debug.write("Unsupported register write!\n")
 
     def set_ssg_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
@@ -343,6 +343,7 @@ class YM2203(Chip):
         # "60XX: Set operator mask (bits 0-3)"
         self.writeEffect(ch, 0x60, op_mask, ctx)
 
+    # TODO: this should write effects & maybe create new instruments if need be
     def set_fm_instrument_param(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = reg & 0b00000011
         op = OPERATOR_INDEXES[(reg & 0b00001100) >> 2]
