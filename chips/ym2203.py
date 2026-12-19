@@ -29,8 +29,8 @@ def fmHz(fnum: int, block: int, clock: int) -> float:
 # internal order differs from expected order
 OPERATOR_INDEXES: list[int] = [0, 2, 1, 3]
 
-SSG_CHANNELS = [3, 4, 5]
-SSG_CHANNELS_DUAL = [9, 10, 11]
+PSG_CHANNELS = [3, 4, 5]
+PSG_CHANNELS_DUAL = [9, 10, 11]
 
 # if it tries to write more than this many instrument effects on a line,
 # we need a new file
@@ -152,15 +152,15 @@ class YM2203(Chip):
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 6, dualChip)
 
-        self.ssg_freqs: list[int] = [0] * self.CHANNELS
-        self.ssg_vols: list[int] = [0] * self.CHANNELS
+        self.psg_freqs: list[int] = [0] * self.CHANNELS
+        self.psg_vols: list[int] = [0] * self.CHANNELS
 
-        self.ssg_modes: dict[SSGMode, bool] = {
+        self.psg_modes: dict[SSGMode, bool] = {
             SSGMode.TONE: True,
             SSGMode.NOISE: False,
             SSGMode.ENV: False
         }
-        self.ssg_modes_dual: dict[SSGMode, int] = {
+        self.psg_modes_dual: dict[SSGMode, int] = {
             SSGMode.TONE: True,
             SSGMode.NOISE: False,
             SSGMode.ENV: False
@@ -201,26 +201,26 @@ class YM2203(Chip):
         match register:
             # frequencies, ssg channels
             case _ if 0x00 <= register <= 0x05:
-                self.set_ssg_freq(register, data, dual, ctx)
+                self.set_psg_freq(register, data, dual, ctx)
 
             # noise frequency, ssg channels
             case 0x6:
-                self.set_ssg_noise(register, data, dual, ctx)
+                self.set_psg_noise(register, data, dual, ctx)
 
             # enable/disable noise and tone, ssg channels
             case 0x7:
-                self.set_ssg_mixer(register, data, dual, ctx)
+                self.set_psg_mixer(register, data, dual, ctx)
 
             # volume & envelope active, ssg channels
             case _ if 0x08 <= register <= 0x0A:
-                self.set_ssg_vol(register, data, dual, ctx)
+                self.set_psg_vol(register, data, dual, ctx)
 
             # ssg envelope period
             case _ if 0x0B <= register <= 0x0C:
-                self.set_ssg_env(register, data, dual, ctx)
+                self.set_psg_env(register, data, dual, ctx)
 
             case 0x0D:
-                self.set_ssg_env_shape(register, data, dual, ctx)
+                self.set_psg_env_shape(register, data, dual, ctx)
 
             # mode set & timer control
             case 0x27:
@@ -261,53 +261,53 @@ class YM2203(Chip):
                 # I think all the relevant rest of them are handled?
                 ctx.debug.write("Unsupported register write!\n")
 
-    def set_ssg_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_psg_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = int(reg >> 1) + 3 + (dual*6)
 
         if reg % 2 == 0:
-            self.ssg_freqs[ch] = (
-                (self.ssg_freqs[ch] & 0xF00) | (
+            self.psg_freqs[ch] = (
+                (self.psg_freqs[ch] & 0xF00) | (
                     data & 0x0FF)       # - fine
             )
         else:
-            self.ssg_freqs[ch] = (
+            self.psg_freqs[ch] = (
                 # - coarse
-                ((data << 8) & 0xF00) | (self.ssg_freqs[ch] & 0x0FF)
+                ((data << 8) & 0xF00) | (self.psg_freqs[ch] & 0x0FF)
             )
 
-        hz = ssgHz(self.ssg_freqs[ch], self.CLOCK_SPEED)
+        hz = ssgHz(self.psg_freqs[ch], self.CLOCK_SPEED)
         if hz > 0:
             self.writeNoteFromHz(ch, hz, ctx)
 
-    def set_ssg_noise(self, reg: int, data: int, dual: bool, ctx: ContextManager):
-        ssg_noise = data & 0b0001_1111
+    def set_psg_noise(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+        psg_noise = data & 0b0001_1111
 
-        ch_range = SSG_CHANNELS if not dual else SSG_CHANNELS_DUAL
+        ch_range = PSG_CHANNELS if not dual else PSG_CHANNELS_DUAL
 
         if not dual:
-            self.place_effect(ch_range, 0x21, ssg_noise, ctx)
+            self.place_effect(ch_range, 0x21, psg_noise, ctx)
         else:
-            self.place_effect(ch_range, 0x21, ssg_noise, ctx)
+            self.place_effect(ch_range, 0x21, psg_noise, ctx)
 
-    def set_ssg_mixer(self, reg: int, data: int, dual: bool, ctx: ContextManager):
-        ssg_noise = (data & 0b00111000) >> 3
-        ssg_tone = data & 0b00000111
+    def set_psg_mixer(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+        psg_noise = (data & 0b00111000) >> 3
+        psg_tone = data & 0b00000111
 
         for ch in range(3):
-            tone = bool(ssg_tone & (2 ** ch))
-            noise = bool(ssg_noise & (2 ** ch))
+            tone = bool(psg_tone & (2 ** ch))
+            noise = bool(psg_noise & (2 ** ch))
 
             if not dual:
-                self.ssg_modes[SSGMode.TONE] = tone
-                self.ssg_modes[SSGMode.NOISE] = noise
+                self.psg_modes[SSGMode.TONE] = tone
+                self.psg_modes[SSGMode.NOISE] = noise
             else:
-                self.ssg_modes_dual[SSGMode.TONE] = tone
-                self.ssg_modes_dual[SSGMode.NOISE] = noise
+                self.psg_modes_dual[SSGMode.TONE] = tone
+                self.psg_modes_dual[SSGMode.NOISE] = noise
 
-            self.set_ssg_mode(ch+3, dual, ctx)
+            self.set_psg_mode(ch+3, dual, ctx)
 
-    def set_ssg_mode(self, ch: int, dual: bool, ctx: ContextManager):
-        modes = self.ssg_modes if not dual else self.ssg_modes_dual
+    def set_psg_mode(self, ch: int, dual: bool, ctx: ContextManager):
+        modes = self.psg_modes if not dual else self.psg_modes_dual
         env = modes[SSGMode.ENV]
         noise = modes[SSGMode.NOISE]
         tone = modes[SSGMode.TONE]
@@ -324,32 +324,32 @@ class YM2203(Chip):
             0x20, effect, ctx
         )
 
-    def set_ssg_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_psg_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = (reg >> 3) + 3 + self.get_dual_offset(dual)
         volume = data & 0b0000_1111
 
-        if volume != self.ssg_vols[ch]:
-            self.ssg_vols[ch] = volume
-            self.writeVolume(ch, self.ssg_vols[ch], ctx)
+        if volume != self.psg_vols[ch]:
+            self.psg_vols[ch] = volume
+            self.writeVolume(ch, self.psg_vols[ch], ctx)
 
         envelope_active = bool(data & 0b0001_0000)
         if not dual:
-            self.ssg_modes[SSGMode.ENV] = envelope_active
+            self.psg_modes[SSGMode.ENV] = envelope_active
         else:
-            self.ssg_modes_dual[SSGMode.ENV] = envelope_active
+            self.psg_modes_dual[SSGMode.ENV] = envelope_active
 
-        self.set_ssg_mode(ch-self.get_dual_offset(dual), dual, ctx)
+        self.set_psg_mode(ch-self.get_dual_offset(dual), dual, ctx)
 
-    def set_ssg_env(self, reg: int, data: int, dual: bool, ctx: ContextManager):
-        channels = SSG_CHANNELS if not dual else SSG_CHANNELS_DUAL
+    def set_psg_env(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+        channels = PSG_CHANNELS if not dual else PSG_CHANNELS_DUAL
         effect_num = 0x23 if reg == 0x0B else 0x24
 
         self.place_effect(channels, effect_num, data, ctx)
 
-    def set_ssg_env_shape(self, reg: int, data: int, dual: bool, ctx: ContextManager):
-        channels = SSG_CHANNELS if not dual else SSG_CHANNELS_DUAL
+    def set_psg_env_shape(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+        channels = PSG_CHANNELS if not dual else PSG_CHANNELS_DUAL
         shape = (data & 0b0000_1111)
-        env_active = self.ssg_modes[SSGMode.ENV] if not dual else self.ssg_modes_dual[SSGMode.ENV]
+        env_active = self.psg_modes[SSGMode.ENV] if not dual else self.psg_modes_dual[SSGMode.ENV]
 
         # lower nybble enables/disables envelope
         effect = (shape << 4) + int(env_active)
