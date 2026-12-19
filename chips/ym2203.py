@@ -413,6 +413,10 @@ class YM2203(Chip):
         op = OPERATOR_INDEXES[(reg & 0b00001100) >> 2]
         param = (reg & 0xF0) >> 4
 
+        # TODO: this code should be smarter and ideally have a threshold
+        # so writing x instrument effects on one line means new instrument file
+        # currently its really jank and probably entirely breaks on complex vgms
+        # from either more than 256 instruments or more than 8 effects on a line
         should_gen_effect = self.WRITTEN_INSTRUMENTS[ch] and not ctx.prefer_files
         if not should_gen_effect:
             # in case the user wants to write instrument files on every parameter change
