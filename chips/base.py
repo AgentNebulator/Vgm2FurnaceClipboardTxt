@@ -44,9 +44,6 @@ class Wavetable:
 def bit(data: int, bitIndex: int) -> int:
     return (data >> bitIndex) & 1
 
-
-
-
 class Chip:
     """Common interface for all the chip handlers."""
 
@@ -64,7 +61,7 @@ class Chip:
 
     VOLUME_ZERO_IS_NOTE_OFF: bool = True # most but not all chips
 
-    BASE_PERSISTENT_EFFECTS: set[str] = {"08"}  # panning is always persistent across all chips
+    BASE_PERSISTENT_EFFECTS: set[str] = {"08"}  # always persistent across all chips
 
     def __init__(self, clock_speed: int, base_channels: int, dual_chip: bool):
         self.CLOCK_SPEED: int = clock_speed
