@@ -14,16 +14,18 @@ def parseArguments():
     parser = argparse.ArgumentParser(
         description="Convert a VGM or VGZ file into Furnace pattern-clipboard text.")
     parser.add_argument("input",
-                        help="path to the .vgm or .vgz file")
+                        help="Path to the .vgm or .vgz file.")
     parser.add_argument("-o", "--output",
-                        help="where to write the clipboard (and debug) text "
-                             "(default: the input path with .txt appended)")
+                        help="Where to write the clipboard (and debug) text "
+                             "(default: the input path with .txt appended).")
     parser.add_argument("--pal", action="store_true",
                         help="50 Hz timing, 882 samples per row (default: NTSC 60 Hz, 735)")
     parser.add_argument("--debug", action="store_true",
-                        help="also write a trace of every chip write and row boundary in a separate file")
+                        help="Also write a trace of every chip write and row boundary in a separate file.")
     parser.add_argument("--samples-per-row", type=int,
                         help="Samples to store per row. If a song has crazy arpeggios you may want it to be smaller (default 882 or 735 with pal)")
+    parser.add_argument("--prefer-files", action="store_true",
+                        help="For chips which create .fui instruments, instead of adding a Furnace effect when a parameter changes, create a new instrument file. If your VGM switches instruments often, this is probably preferable.")
     return parser.parse_args()
 
 
@@ -44,6 +46,7 @@ def main():
         )
 
     debug: bool = arguments.debug
+    preferFiles: bool = arguments.prefer_files
 
     inputPath = arguments.input
     outputPath: str = arguments.output or (inputPath + ".txt")
@@ -53,7 +56,8 @@ def main():
 
     instDir: str = os.path.splitext(outputPath)[0] + "_instruments"
 
-    context = ContextManager(inputPath, outputPath, debugPath, instDir)
+    context = ContextManager(inputPath, outputPath,
+                             debugPath, instDir, preferFiles)
 
     # skip to values
     context.input.seek(0)
@@ -142,7 +146,7 @@ def main():
             context.chips[relevantChip].parse_command(
                 command, operands, context)
 
-    context.endRow() # one last time just in case
+    context.endRow()  # one last time just in case
 
     if context.totalSamples and samplePosition != context.totalSamples:
         warning = f"WARNING Frame count mismatch ({samplePosition} frames counted vs. {
@@ -155,14 +159,14 @@ def main():
         print(f"{totalCollisions} writes collided and weren't included in the transcription.\nSpecifically:")
         for key, value in context.collisions.items():
             print(key, value)
-        print(f"If this is noticeable in playback, try a smaller --samples-per-row,\n"
-              f"or inspect the debug log to find the specific things to add in yourself.")
+        print("If this is noticeable in playback, try a smaller --samples-per-row,\n"
+              "or inspect the debug log to find the specific things to add in yourself.")
         # This includes detune so idk
 
     effectColumns = context.render()
     wide = [(ch, n) for ch, n in enumerate(effectColumns) if n > 1]
     if wide:
-        print("Before pasting, set these channels' effect columns in Furnace,"
+        print("Before pasting, set these channels' effect columns in Furnace, "
               "otherwise they won't paste in properly:")
         for ch, n in wide:
             print(f"  channel {ch}: {n}")

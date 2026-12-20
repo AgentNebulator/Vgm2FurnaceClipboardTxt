@@ -50,8 +50,7 @@ class Chip:
     Cell = Cell
 
     NAME: str  # name of the chip
-    INSTRUMENT_OUTPUT: bool = False    # whether the chip makes .fui files
-    WRITTEN_INSTRUMENTS: bool = False  # whether the chip has already made .fui files
+    INSTRUMENT_OUTPUT: bool = False       # whether the chip makes .fui files
 
     WAVETABLE_OUTPUT: bool = False     # whether the chip makes .fui files
     WRITTEN_WAVETABLES: bool = False   # whether the chip has already made .fuw files
@@ -143,14 +142,12 @@ class Chip:
             raise SystemExit(f"{self.NAME} ch{channel}: effect parameter {
                              effectParameter:#x} out of range")
 
-
         value = formatEffect(effectName, effectParameter)
         self.write(channel, Cell.EFFECT, value, ctx)
         return True
 
     def place_effect(self, channelRange: list[int], effectName: int, effectParameter: int, ctx: ContextManager) -> bool:
         # Places an effect in any of a range of channels, opting for the least wide one
-
         value = formatEffect(effectName, effectParameter)
 
         for ch in channelRange:
@@ -163,25 +160,21 @@ class Chip:
         self.writeEffect(target, effectName, effectParameter, ctx)
         return True
 
-    def write_instrument_files(self, instruments: list[Instrument], ctx: ContextManager):
-        ctx.debug.write("-=- Instrument Info -=-\n\n")
+    def write_instrument_file(self, inst: int, instrument: Instrument, ctx: ContextManager):
+        ctx.debug.write(f"-=- Instrument {inst} -=-\n\n")
 
-        for i, inst in enumerate(instruments):
-            filepath = f"{
-                ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{i:02}.fui"
-            ctx.debug.write(f"Channel: {i}\n")
-            data = inst.get_instrument_data(ctx)
+        filepath = f"{
+            ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{inst:02}.fui"
+        data = instrument.get_instrument_data(ctx)
 
-            # overwrite previous instruments
-            if os.path.exists(filepath):
-                os.remove(filepath)
+        # overwrite previous instruments
+        if os.path.exists(filepath):
+            os.remove(filepath)
 
-            with open(filepath, 'wb') as ifile:
-                ifile.write(data)
+        with open(filepath, 'wb') as ifile:
+            ifile.write(data)
 
-        ctx.debug.write("-=- End Instrument Info -=-\n")
-
-        self.WRITTEN_INSTRUMENTS = True
+        ctx.debug.write(f"-=- End Instrument {inst} -=-\n")
 
     def flushRow(self, ctx: ContextManager):
         """Call right before the end of a row."""
@@ -224,4 +217,3 @@ class Chip:
 
     def reportUnknownRegister(self, register: int, data: int, ctx: ContextManager):
         ctx.debug.write(f"unknown {self.NAME} register {register:02X} (data written was {data:02X})")
-

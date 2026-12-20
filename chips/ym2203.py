@@ -1,29 +1,41 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
+from enum import StrEnum, auto
 from chips.base import Chip, Instrument
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
     from context import ContextManager
 
+# Main sources:
+# https://dn720006.ca.archive.org/0/items/bitsavers_yamahaYM22_3373139/YM2203_198911.pdf
+# https://github.com/tildearrow/furnace/blob/master/doc/7-systems/ym2203.md
+# https://github.com/tildearrow/furnace/blob/master/doc/4-instrument/fm-opn.md
+# and because Yamaha are vagueposters the AY-3-8910 datasheet is also useful for the SSG portion:
+# https://ia600509.us.archive.org/20/items/General_Instrument_AY-3-8910/General_Instrument_AY-3-8910.pdf
+
 
 def ssgHz(period, clock, divider=32):
     return 0 if period < 1 else clock / (divider * period)
 
 
-# TODO: DEFINITELY BROKEN!
 def fmHz(fnum: int, block: int, clock: int) -> float:
-    return fnum * (2 ** block) * (clock / 144) / (2 ** 20)
+    # extremely scary that the block is not necessary at all
+    # tested with a VGM exported from furnace, containing every note
+    # all of them were correct
+    return (fnum * (clock / 144) / (2 ** 20))
 
 
 # internal order differs from expected order
 OPERATOR_INDEXES: list[int] = [0, 2, 1, 3]
 
+PSG_CHANNELS = [3, 4, 5]
+PSG_CHANNELS_DUAL = [9, 10, 11]
 
-# Main sources:
-# https://dn720006.ca.archive.org/0/items/bitsavers_yamahaYM22_3373139/YM2203_198911.pdf
-# https://github.com/tildearrow/furnace/blob/master/doc/7-systems/ym2203.md
-# https://github.com/tildearrow/furnace/blob/master/doc/4-instrument/fm-opn.md
+# if it tries to write more than this many instrument effects on a line,
+# we need a new file
+INSTRUMENT_EFFECT_THRESHOLD = 2
+
 
 class OPNInstrument(Instrument):
     def __init__(self):
@@ -68,7 +80,8 @@ class OPNInstrument(Instrument):
         offset = 17
         op_block = 8
 
-        # doesn't use OPERATOR_INDEXES because .fui has the same internal order
+        # doesn't use OPERATOR_INDEXES because
+        # .fui has the same internal order:
         # 0, 2, 1, 3
         for op in range(4):
             index = offset + (op * op_block)
@@ -117,6 +130,12 @@ class OPNInstrument(Instrument):
         return data
 
 
+class SSGMode(StrEnum):
+    TONE = auto()
+    NOISE = auto()
+    ENV = auto()
+
+
 class YM2203(Chip):
     NAME = "YM2203"
     INSTRUMENT_OUTPUT = True
@@ -127,6 +146,17 @@ class YM2203(Chip):
         self.psg_freqs: list[int] = [0] * self.CHANNELS
         self.psg_vols: list[int] = [0] * self.CHANNELS
 
+        self.psg_modes: dict[SSGMode, bool] = {
+            SSGMode.TONE: True,
+            SSGMode.NOISE: False,
+            SSGMode.ENV: False
+        }
+        self.psg_modes_dual: dict[SSGMode, int] = {
+            SSGMode.TONE: True,
+            SSGMode.NOISE: False,
+            SSGMode.ENV: False
+        }
+
         self.fm_num_high: list[int] = [0] * self.CHANNELS
         self.fm_num_low: list[int] = [0] * self.CHANNELS
         self.fm_w: list[int] = [0] * self.CHANNELS
@@ -136,7 +166,13 @@ class YM2203(Chip):
 
         self.fm_channels = [0, 1, 2] + ([6, 7, 8] if self.DUAL else [])
         self.fm_instruments: list[OPNInstrument] = [
-            OPNInstrument() for _ in self.fm_channels]
+            OPNInstrument() for _ in range(self.CHANNELS)]
+
+        # fm instrument file tracking
+        self.WRITTEN_INSTRUMENTS: list[bool] = [
+            False for _ in range(self.CHANNELS)]
+
+        self.INSTRUMENT_NUMS: list[int] = [-1] * self.CHANNELS
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         register = operands[0]
@@ -148,18 +184,32 @@ class YM2203(Chip):
         self.dualSanityCheck(register, dual)
 
         match register:
-            # frequencies, psg channels
+            # frequencies, ssg channels
             case _ if 0x00 <= register <= 0x05:
-                self.set_ssg_freq(register, data, dual, ctx)
+                self.set_psg_freq(register, data, dual, ctx)
 
-            # volume, psg channels
+            # noise frequency, ssg channels
+            case 0x6:
+                self.set_psg_noise(register, data, dual, ctx)
+
+            # enable/disable noise and tone, ssg channels
+            case 0x7:
+                self.set_psg_mixer(register, data, dual, ctx)
+
+            # volume & envelope active, ssg channels
             case _ if 0x08 <= register <= 0x0A:
-                self.set_ssg_vol(register, data, dual, ctx)
+                self.set_psg_vol(register, data, dual, ctx)
+
+            # ssg envelope period
+            case _ if 0x0B <= register <= 0x0C:
+                self.set_psg_env(register, data, dual, ctx)
+
+            case 0x0D:
+                self.set_psg_env_shape(register, data, dual, ctx)
 
             # mode set & timer control
             case 0x27:
-                # TODO: handle this... oh boy... handle this......
-                # extended 3rd channel gonna make me refactor everything again
+                # TODO: handle this... should be viable now
                 mode = (data & 0b1100_0000) >> 6
                 if mode == 0b10:
                     print(
@@ -184,23 +234,22 @@ class YM2203(Chip):
 
             # frequencies, fm channels
             case _ if 0xA0 <= register <= 0xA6:
-                # write on the first note set
-                if not self.WRITTEN_INSTRUMENTS:
-                    self.write_instrument_files(self.fm_instruments, ctx)
-
                 self.set_fm_freq(register, data, dual, ctx)
 
+            # frequencies, extended / csm 3rd channel
             case _ if 0xA8 <= register <= 0xAE:
                 ctx.debug.write(
                     "Write to extended 3rd channel mode registers (ignored).\n"
                 )
 
             case _:
-                # TODO: handle the rest (well, the relevant ones)
+                # I think all the relevant rest of them are handled?
+                ctx.debug.write("Unsupported register write!\n")
                 self.reportUnknownRegister(register, data, ctx)
 
-    def set_ssg_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_psg_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = int(reg >> 1) + 3 + (dual*6)
+
         if reg % 2 == 0:
             self.psg_freqs[ch] = (
                 (self.psg_freqs[ch] & 0xF00) | (
@@ -214,19 +263,97 @@ class YM2203(Chip):
 
         hz = ssgHz(self.psg_freqs[ch], self.CLOCK_SPEED)
         if hz > 0:
-            self.writeNoteFromHz(ch, hz, ctx, 4)
+            self.writeNoteFromHz(ch, hz, ctx)
 
-    def set_ssg_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
-        ch = (reg >> 3) + 3 + (dual*6)
-        self.psg_vols[ch] = data & 0b00001111   # low nybble
-        self.writeVolume(ch, self.psg_vols[ch], ctx)
+    def set_psg_noise(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+        psg_noise = data & 0b0001_1111
+
+        ch_range = PSG_CHANNELS if not dual else PSG_CHANNELS_DUAL
+
+        if not dual:
+            self.place_effect(ch_range, 0x21, psg_noise, ctx)
+        else:
+            self.place_effect(ch_range, 0x21, psg_noise, ctx)
+
+    def set_psg_mixer(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+        psg_noise = (data & 0b00111000) >> 3
+        psg_tone = data & 0b00000111
+
+        for ch in range(3):
+            tone = bool(psg_tone & (2 ** ch))
+            noise = bool(psg_noise & (2 ** ch))
+
+            if not dual:
+                self.psg_modes[SSGMode.TONE] = tone
+                self.psg_modes[SSGMode.NOISE] = noise
+            else:
+                self.psg_modes_dual[SSGMode.TONE] = tone
+                self.psg_modes_dual[SSGMode.NOISE] = noise
+
+            self.set_psg_mode(ch+3, dual, ctx)
+
+    def set_psg_mode(self, ch: int, dual: bool, ctx: ContextManager):
+        modes = self.psg_modes if not dual else self.psg_modes_dual
+        env = modes[SSGMode.ENV]
+        noise = modes[SSGMode.NOISE]
+        tone = modes[SSGMode.TONE]
+
+        # subtract 1 because the furnace docs specify 0 as only tone
+        effect = ((env << 2) + (noise << 1) + tone) - 1
+
+        # wrap around (7 is nothing in the furnace effect)
+        if effect == -1:
+            effect = 7
+
+        self.place_effect(
+            [ch+self.get_dual_offset(dual)],
+            0x20, effect, ctx
+        )
+
+    def set_psg_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+        ch = (reg >> 3) + 3 + self.get_dual_offset(dual)
+        volume = data & 0b0000_1111
+
+        if volume != self.psg_vols[ch]:
+            self.psg_vols[ch] = volume
+            self.writeVolume(ch, self.psg_vols[ch], ctx)
+
+        envelope_active = bool(data & 0b0001_0000)
+        if not dual:
+            self.psg_modes[SSGMode.ENV] = envelope_active
+        else:
+            self.psg_modes_dual[SSGMode.ENV] = envelope_active
+
+        self.set_psg_mode(ch-self.get_dual_offset(dual), dual, ctx)
+
+    def set_psg_env(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+        channels = PSG_CHANNELS if not dual else PSG_CHANNELS_DUAL
+        effect_num = 0x23 if reg == 0x0B else 0x24
+
+        self.place_effect(channels, effect_num, data, ctx)
+
+    def set_psg_env_shape(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+        channels = PSG_CHANNELS if not dual else PSG_CHANNELS_DUAL
+        shape = (data & 0b0000_1111)
+        env_active = self.psg_modes[SSGMode.ENV] if not dual else self.psg_modes_dual[SSGMode.ENV]
+
+        # lower nybble enables/disables envelope
+        effect = (shape << 4) + int(env_active)
+
+        self.place_effect(channels, 0x22, effect, ctx)
 
     def write_fm_note(self, ch: int, dual: bool, ctx: ContextManager):
-        instrument = ch if not dual else ch-2
+        if self.WRITTEN_INSTRUMENTS[ch]:
+            inst = self.INSTRUMENT_NUMS[ch]
+        else:  # create new instrument
+            inst = max(self.INSTRUMENT_NUMS) + 1
+            self.INSTRUMENT_NUMS[ch] = inst
+            self.write_instrument_file(inst, self.fm_instruments[ch], ctx)
+            self.WRITTEN_INSTRUMENTS[ch] = True
 
         hz = fmHz(self.fm_freqs[ch], self.fm_block[ch], self.CLOCK_SPEED)
         if hz > 0:
-            self.writeNoteFromHz(ch, hz, ctx, instrument)
+            self.writeNoteFromHz(ch, hz, ctx, inst)
 
     def set_fm_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = (reg & 0b00000011) + (dual*6)
@@ -239,10 +366,9 @@ class YM2203(Chip):
         self.fm_w[ch] = self.fm_num_low[ch] + \
             ((self.fm_num_high[ch] & 0b00000111) << 8)
         self.fm_block[ch] = (self.fm_num_high[ch] & 0b00111000) >> 3
-        self.fm_freqs[ch] = self.fm_w[ch] * \
-            (2**self.fm_block[ch])
+        self.fm_freqs[ch] = self.fm_w[ch] * (2**self.fm_block[ch])
 
-        # note is normally written when Key On/Off is sent using op mask
+        # a note is normally written when Key On/Off is sent using op mask
         # so this only writes if the op mask is enabled
         if self.fm_op_masks[ch] != 0x0:
             self.write_fm_note(ch, dual, ctx)
@@ -269,15 +395,29 @@ class YM2203(Chip):
         self.writeEffect(ch, 0x60, op_mask, ctx)
 
     def set_fm_instrument_param(self, reg: int, data: int, dual: bool, ctx: ContextManager):
-        ch = reg & 0b00000011
+        ch = (reg & 0b00000011) + self.get_dual_offset(dual)
         op = OPERATOR_INDEXES[(reg & 0b00001100) >> 2]
         param = (reg & 0xF0) >> 4
+
+        # TODO: this code should be smarter and ideally have a threshold
+        # so writing x instrument effects on one line means new instrument file
+        # currently its really jank and probably entirely breaks on complex vgms
+        # from either more than 256 instruments or more than 8 effects on a line
+        # so i commented it it out for now
+        should_gen_effect = False
+        # should_gen_effect = self.WRITTEN_INSTRUMENTS[ch] and not ctx.prefer_files
+        # if not should_gen_effect:
+        #     # in case the user wants to write instrument files on every parameter change
+        #     self.WRITTEN_INSTRUMENTS[ch] = False
 
         # no newline is intentional! i add more to the line later
         ctx.debug.write(f"Instrument param set: channel {ch}, operator {op}: ")
 
         match param:
             case 0x3:  # detune and multiplier
+                prev_detune = self.fm_instruments[ch].detune[op]
+                prev_multiplier = self.fm_instruments[ch].detune[op]
+
                 detune = (data & 0b01110000) >> 4
                 multiplier = (data & 0b00001111)
                 self.fm_instruments[ch].detune[op] = detune
@@ -285,32 +425,74 @@ class YM2203(Chip):
 
                 ctx.debug.write(f"{detune=}, {multiplier=}\n")
 
+                if should_gen_effect:
+                    if prev_detune != detune:
+                        effect = ((op + 1) << 4) + detune
+                        self.place_effect([ch], 0x53, effect, ctx)
+                    if prev_multiplier != multiplier:
+                        effect = ((op + 1) << 4) + multiplier
+                        self.place_effect([ch], 0x16, effect, ctx)
+
             case 0x4:  # total level
+                prev_total_level = self.fm_instruments[ch].total_level[op]
+
                 total_level = (data & 0b01111111)
                 self.fm_instruments[ch].total_level[op] = total_level
 
                 ctx.debug.write(f"{total_level=}\n")
+
+                if should_gen_effect:
+                    if prev_total_level != total_level:
+                        effect_cmd = 0x12 + op
+                        self.place_effect([ch], effect_cmd, total_level, ctx)
+
             case 0x5:  # key scale and attack
+                prev_key_scale = self.fm_instruments[ch].key_scale[op]
+                prev_attack = self.fm_instruments[ch].attack[op]
+
                 key_scale = (data & 0b11000000) >> 6
                 attack = data & 0b00011111
-
                 self.fm_instruments[ch].key_scale[op] = key_scale
                 self.fm_instruments[ch].attack[op] = attack
 
                 ctx.debug.write(f"{key_scale=}, {attack=}\n")
-            case 0x6:  # decay
-                decay = data & 0b00011111
 
+                if should_gen_effect:
+                    if prev_key_scale != key_scale:
+                        effect = ((op + 1) << 4) + key_scale
+                        self.place_effect([ch], 0x54, effect, ctx)
+                    if prev_attack != attack:
+                        effect_cmd = 0x1A + op
+                        self.place_effect([ch], effect_cmd, attack, ctx)
+
+            case 0x6:  # decay
+                prev_decay = self.fm_instruments[ch].decay[op]
+
+                decay = data & 0b00011111
                 self.fm_instruments[ch].decay[op] = decay
 
                 ctx.debug.write(f"{decay=}\n")
-            case 0x7:  # sustain
-                sustain = data & 0b00011111
 
+                if should_gen_effect:
+                    if prev_decay != decay:
+                        effect_cmd = 0x57 + op
+                        self.place_effect([ch], effect_cmd, decay, ctx)
+            case 0x7:  # sustain
+                prev_sustain = self.fm_instruments[ch].sustain[op]
+
+                sustain = data & 0b00011111
                 self.fm_instruments[ch].sustain[op] = sustain
 
                 ctx.debug.write(f"{sustain=}\n")
+
+                if should_gen_effect:
+                    if prev_sustain != sustain:
+                        effect_cmd = 0x5C + op
+                        self.place_effect([ch], effect_cmd, sustain, ctx)
             case 0x8:  # sustain level and release
+                prev_sustain_level = self.fm_instruments[ch].sustain_level[op]
+                prev_release = self.fm_instruments[ch].release[op]
+
                 sustain_level = (data & 0b11110000) >> 4
                 release = data & 0b00001111
 
@@ -318,13 +500,31 @@ class YM2203(Chip):
                 self.fm_instruments[ch].release[op] = release
 
                 ctx.debug.write(f"{sustain_level=}, {release=}\n")
-            case 0x9:  # ssg envelope
-                ssg_envelope = data & 0b00001111
 
+                if should_gen_effect:
+                    if prev_sustain_level != sustain_level:
+                        effect = ((op + 1) << 4) + sustain_level
+                        self.place_effect([ch], 0x51, effect, ctx)
+                    if prev_release != release:
+                        effect = ((op + 1) << 4) + release
+                        self.place_effect([ch], 0x52, effect, ctx)
+
+            case 0x9:  # ssg envelope
+                prev_ssg_envelope = self.fm_instruments[ch].ssg_envelope[op]
+
+                ssg_envelope = data & 0b00001111
                 self.fm_instruments[ch].ssg_envelope[op] = ssg_envelope
 
                 ctx.debug.write(f"{ssg_envelope=}\n")
-            case 0xA:  # feedback and algorithm (applies to all operators)
+
+                if should_gen_effect:
+                    if prev_ssg_envelope != ssg_envelope:
+                        effect = ((op + 1) << 4) + ssg_envelope
+                        self.place_effect([ch], 0x55, effect, ctx)
+            case 0xB:  # feedback and algorithm (applies to all operators)
+                prev_feedback = self.fm_instruments[ch].feedback
+                prev_algorithm = self.fm_instruments[ch].algorithm
+
                 feedback = (data & 0b000111000) >> 3
                 algorithm = data & 0b00000111
 
@@ -332,3 +532,9 @@ class YM2203(Chip):
                 self.fm_instruments[ch].algorithm = algorithm
 
                 ctx.debug.write(f"{feedback=}, {algorithm=}\n")
+
+                if should_gen_effect:
+                    if prev_feedback != feedback:
+                        self.place_effect([ch], 0x11, feedback, ctx)
+                    if prev_algorithm != algorithm:
+                        self.place_effect([ch], 0x61, algorithm, ctx)
