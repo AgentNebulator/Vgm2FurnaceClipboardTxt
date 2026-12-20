@@ -244,7 +244,6 @@ class YM2203(Chip):
 
             case _:
                 # I think all the relevant rest of them are handled?
-                ctx.debug.write("Unsupported register write!\n")
                 self.reportUnknownRegister(register, data, ctx)
 
     def set_psg_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
