@@ -22,7 +22,6 @@ def noiseNoteIndex(noiseControl: int) -> int:
     # Can pass this into the Furnace notenames to get proper noise
     return (noiseControl & 0x1F) + 64
 
-
 # Attentuation curve lookup table from MAME
 SCALE_TAB = [0x00, 0x03, 0x05, 0x07, 0x09, 0x0B, 0x0D, 0x0F,
              0x10, 0x13, 0x15, 0x17, 0x19, 0x1B, 0x1D, 0x1F]

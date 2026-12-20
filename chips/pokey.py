@@ -20,7 +20,6 @@ CH1_FILTER = 0x04   # highpass on ch 0
 CH2_FILTER = 0x02   # highpass on ch 1
 CLK_15KHZ = 0x01    # base divider 114 instead of 28
 
-
 # Pitch calculation
 def pokeyHz(audioFrequency, clock, divider, offset):
     """Base 64 kHz mode. AUDCTL can change the divider (15 kHz) or the offset."""
