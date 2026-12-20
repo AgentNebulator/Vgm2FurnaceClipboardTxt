@@ -417,10 +417,12 @@ class YM2203(Chip):
         # so writing x instrument effects on one line means new instrument file
         # currently its really jank and probably entirely breaks on complex vgms
         # from either more than 256 instruments or more than 8 effects on a line
-        should_gen_effect = self.WRITTEN_INSTRUMENTS[ch] and not ctx.prefer_files
-        if not should_gen_effect:
-            # in case the user wants to write instrument files on every parameter change
-            self.WRITTEN_INSTRUMENTS[ch] = False
+        # so i commented it it out for now
+        should_gen_effect = False
+        # should_gen_effect = self.WRITTEN_INSTRUMENTS[ch] and not ctx.prefer_files
+        # if not should_gen_effect:
+        #     # in case the user wants to write instrument files on every parameter change
+        #     self.WRITTEN_INSTRUMENTS[ch] = False
 
         # no newline is intentional! i add more to the line later
         ctx.debug.write(f"Instrument param set: channel {ch}, operator {op}: ")
