@@ -1,5 +1,5 @@
 - .vgm to furnace tracker clipboard converter
-- original [vgm2txttrackers](https://hqrips.mirahezce.org/wiki/Vgm2txttrackers) copyleft nitrofurano, aug'22
+- original [vgm2txttrackers](https://hqrips.miraheze.org/wiki/Vgm2txttrackers) copyleft nitrofurano, aug'22
 - python adaptation by agentnebulator and faces in the clouds (telescopeman)
 - adapted for the use of high quality ripping on SiIvaGunner
 
