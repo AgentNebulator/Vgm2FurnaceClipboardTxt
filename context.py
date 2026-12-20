@@ -200,7 +200,7 @@ class ContextManager():
                 self.debug.write(f"Stripped default {default} from ch{column} on row 0\n")
 
     def close(self):
-        self.input.close()
+        self.input.close() # a
         self.output.close()
         self.debug.close()
 
