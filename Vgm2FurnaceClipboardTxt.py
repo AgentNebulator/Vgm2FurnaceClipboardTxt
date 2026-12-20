@@ -74,12 +74,10 @@ def main():
     context.output.write("------\n")
 
     samplePosition: int = 0
-    nextRowSample: int = 0  # This was 300 in the original code, idk why
+    nextRowSample: int = SAMPLES_PER_ROW  # prevents the first row from getting skipped
 
     while True:
-        # TODO: Split this into two loops, one for making a collection of FurnaceLines,
-        #  the second to actually print them. This will enable multi-column effects!
-        #  (If I understand this correctly, this also makes ext 3ch mode viable on YM2203.)
+        #  TODO: ext 3ch mode should now be viable on YM2203.
 
         context.debug.write("---\n")
 
@@ -91,7 +89,7 @@ def main():
         command: int = int.from_bytes(commandBytes, "little")
 
         # PyCharm is yelling at me that "Unresolved attribute reference 'write' for class 'bool'" idk why lol
-        context.debug.write(f"Processing command {hex(command)}.\n")
+        # context.debug.write(f"Processing command {hex(command)}.\n")
 
         # operand number exceptions
         if command == 0x66:
@@ -172,6 +170,8 @@ def main():
               "otherwise they won't paste in properly:")
         for ch, n in wide:
             print(f"  channel {ch}: {n}")
+    for chip in context.chips.values():
+        chip.finishUp(context)
     context.close()
 
 

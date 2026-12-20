@@ -89,8 +89,10 @@ class ContextManager():
                     f"It looks like {chip.NAME} is a dual-chip! "
                     f"Support is preliminary, so there might be bugs."
                 )
-            if chip.INSTRUMENT_OUTPUT and not os.path.exists(instDir):
-                os.mkdir(instDir)
+            if chip.INSTRUMENT_OUTPUT or chip.WAVETABLE_OUTPUT:
+                print("Instruments or wavetables need to be generated. Load them into your Furnace file when you make the rip.")
+                if not os.path.exists(instDir):
+                    os.mkdir(instDir)
 
         self.totalSamples = int.from_bytes(self.headers[0x18:0x1C], "little")
 
@@ -177,6 +179,9 @@ class ContextManager():
         return effectColumns
 
     def endRow(self):
+        for chip in self.chips.values():
+            chip.flushRow(self)
+
         if self.currentLine.is_unchanged():
             self.debug.write("Line written (unchanged).\n")
         else:

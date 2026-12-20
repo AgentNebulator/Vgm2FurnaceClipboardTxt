@@ -1,17 +1,50 @@
 from __future__ import annotations
 import os
-from furnacehelper import hzToNoteName, Cell, formatEffect
+from furnacehelper import hzToNoteName, Cell, formatEffect, DIV_ENGINE_VERSION
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
     from context import ContextManager
 
+# This clutters up the debug like crazy, disabling it
+SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG = False
 
 class Instrument:
     def get_instrument_data(self, ctx: ContextManager) -> bytearray:
         raise NotImplementedError(
             f"{type(self).__name__} has no get_instrument_data yet")
+
+class Wavetable:
+    def __init__(self, samples: list[int], maximum: int, name: str = ""):
+        self.samples = list(samples)    # make a copy
+        self.maximum = maximum          # chip-specific
+        self.name    = name
+
+    def get_wavetable_data(self) -> bytearray:
+        # get the data to write to a file from the raw samples
+        length = len(self.samples)
+        body = bytearray()
+        body += self.name.encode("utf-8") + b"\x00"
+        body += length.to_bytes(4, "little")  # len
+        body += (0).to_bytes(4, "little")  # minimum, is always zero
+        body += self.maximum.to_bytes(4, "little")  # maximum
+        for sample in self.samples:
+            body += sample.to_bytes(4, "little")  # one 4-byte int each
+        data = bytearray() # the data to write
+        data += b"-Furnace waveta-"  # 16-byte magic
+        data += DIV_ENGINE_VERSION.to_bytes(2, "little")
+        data += (0).to_bytes(2, "little")  # reserved
+        data += b"WAVE"
+        data += len(body).to_bytes(4, "little")  # block size
+        data += body
+        return data
+
+# Helper method based off a similar one from MAME
+def bit(data: int, bitIndex: int) -> int:
+    return (data >> bitIndex) & 1
+
+
 
 
 class Chip:
@@ -22,9 +55,15 @@ class Chip:
     NAME: str  # name of the chip
     INSTRUMENT_OUTPUT: bool = False       # whether the chip makes .fui files
 
+    WAVETABLE_OUTPUT: bool = False     # whether the chip makes .fui files
+    WRITTEN_WAVETABLES: bool = False   # whether the chip has already made .fuw files
+
     # Effects you don't need to place on row one cuz they match Furnace's default
     FURNACE_DEFAULT_EFFECTS = []
-    PERSISTENT_EFFECTS: set[str] = set()
+
+    VOLUME_ZERO_IS_NOTE_OFF: bool = True # most but not all chips
+
+    BASE_PERSISTENT_EFFECTS: set[str] = {"08"}  # panning is always persistent across all chips
 
     def __init__(self, clock_speed: int, base_channels: int, dual_chip: bool):
         self.CLOCK_SPEED: int = clock_speed
@@ -32,7 +71,21 @@ class Chip:
         self.BASE_CHANNELS: int = base_channels  # channels of a single chip
         self.CHANNELS: int = self.BASE_CHANNELS * (self.DUAL+1)
 
+        # helper variables for writing panning to furnace without dupes
+        # not used for chips without panning obviously
+        self.overallVolume = [-1] * self.CHANNELS
+        self.effectPanL = [-1] * self.CHANNELS
+        self.effectPanR = [-1] * self.CHANNELS
+        self.PERSISTENT_EFFECTS = set(getattr(self, "PERSISTENT_EFFECTS", ())) | self.BASE_PERSISTENT_EFFECTS
+
+    # For super nice object oriented cleanness, i wonder if it would make sense to have like
+    # a "channel" class that it has instead of having a bunch of variables that get indexed by channel
+    # This is how MAME does it already. However, this refactor would be really scary so not doing it myself
+    # at least not right now.):
+
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
+        # TODO: There's a lot of reused code in the subclass implementations, maybe there could be a shared wrapper
+        #  that calls stuff like dualSanityCheck and gets the register and data from operands?
         raise NotImplementedError(
             f"{type(self).__name__} has no parse_command yet")
 
@@ -46,16 +99,22 @@ class Chip:
     def write(self, channel: int, cell: Cell, data: str, ctx: ContextManager):
         ctx.writeCell((self.NAME, channel), cell, data)
 
-    def writeNoteFromHz(self, channel: int, hz: float, ctx: ContextManager, instrument=-1):
-        noteName, detune = hzToNoteName(hz)
-        # Writes note plus instrument. Maybe change this logic later...
+    def writeNote(self, channel: int, noteName: str, ctx: ContextManager, instrument=-1):
+        # Writes a note manually
         self.write(channel, Cell.NOTE, f"{noteName}", ctx)
-
         if instrument >= 0:
             # Could possibly put the instrument part into a different function, not sure if needed.
             self.write(channel, Cell.INSTRUMENT, f"{instrument:02X}", ctx)
+
+    def writeNoteFromHz(self, channel: int, hz: float, ctx: ContextManager, instrument=-1):
+        noteName, detune = hzToNoteName(hz)
+        # Writes note plus instrument. Maybe change this logic later...
+        self.writeNote(channel, noteName, ctx, instrument)
+
         # TODO: Detune is currently discarded cuz the math isn't correct yet...
         #  it doesn't handle original chip deviation from standard tuning
+        if detune != 80:
+            ctx.debug.write(f"Warning, discarded detune E5{detune:02X} because detune isn't implemented")
         # self.write(channel, "effect", f"E5{detune:02X}", ctx)
 
     def writeNoteOff(self, channel: int, ctx: ContextManager):
@@ -72,7 +131,7 @@ class Chip:
         if volume < 0:
             raise SystemExit(f"{self.NAME} ch{channel}: volume {
                              volume:#x} out of range!")
-        elif volume == 0:
+        elif self.VOLUME_ZERO_IS_NOTE_OFF and volume == 0:
             self.writeNoteOff(channel, ctx)
 
         self.write(channel, Cell.VOLUME, f"{volume:02X}", ctx)
@@ -99,9 +158,8 @@ class Chip:
                 return True  # already placed somewhere in the range this row
 
         target = min(channelRange,
-                     key=lambda ch: len(ctx.currentLine.getEffects(ch)))
-        ctx.debug.write(f"Placing {value} on channel {
-                        target} of {channelRange}\n")
+                     key=lambda c: len(ctx.currentLine.getEffects(c)))
+        ctx.debug.write(f"Placing {value} on channel {target} of {channelRange}\n")
         self.writeEffect(target, effectName, effectParameter, ctx)
         return True
 
@@ -120,3 +178,45 @@ class Chip:
             ifile.write(data)
 
         ctx.debug.write(f"-=- End Instrument {inst} -=-\n")
+
+    def flushRow(self, ctx: ContextManager):
+        """Call right before the end of a row."""
+        pass
+
+    def finishUp(self, ctx: ContextManager):
+        """Call after whole VGM is parsed, for anything that needs wrapping up"""
+        pass
+
+    def write_wavetable_files(self, wavetables: list[Wavetable], ctx: ContextManager):
+        ctx.debug.write("-=- Wavetable Info -=-\n")
+        for i, inst in enumerate(wavetables):
+            filepath = f"{
+            ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{i:02}.fuw"
+            ctx.debug.write(f"Wavetable: {i}\n")
+            data = inst.get_wavetable_data()
+
+            # overwrite previous instruments
+            if os.path.exists(filepath):
+                os.remove(filepath)
+
+            with open(filepath, 'wb') as ifile:
+                ifile.write(data)
+
+        ctx.debug.write("-=- End Wavetable Info -=-\n")
+
+        self.WRITTEN_WAVETABLES = True
+
+    def dualSanityCheck(self, register: int, isDualCommand: bool):
+        if isDualCommand and not self.DUAL:
+            raise SystemExit(
+                f"Malformed!!! Not dual chip, but writing to register {
+                register:02X}."
+            )
+
+    def debugPrintCommand(self, register: int, data: int, dual: bool, ctx: ContextManager):
+        if SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG:
+            ctx.debug.write(f"{self.NAME} write: reg {register:#02x}, "
+                        f"data {data:08b} (dual: {dual})\n")
+
+    def reportUnknownRegister(self, register: int, data: int, ctx: ContextManager):
+        ctx.debug.write(f"unknown {self.NAME} register {register:02X} (data written was {data:02X})")

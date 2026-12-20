@@ -5,8 +5,14 @@
 
 -------------------------------
 
-Currently only supports YM2203, Pokey, and SAA1099 only. We plan to incorporate most chips from the original vgm2txttrackers tools, with a priority on ones that don't have other good tools ...and excluding ones where it doesn't make sense to make rips in a tracker at all (looking at you, Genesis)!
-See the Issues tab for a list of known bugs.
+Currently only supports YM2203, Pokey, SAA1099, and HuC6280 only. We plan to incorporate most chips from the original vgm2txttrackers tools, with a priority on ones that don't have other good tools ...and excluding ones where it doesn't make sense to make rips in a tracker at all (looking at you, Genesis)!
+
+Most notable inaccuracies:
+- Fine pitch events are totally discarded
+- Octaves may be offset by one
+- HuC6280 has weird buggy noise, so you may want to replace it with a rendered stem in your rip.
+- HuC6280 has no sample support.
+See the Issues tab for a list of other known bugs.
 
 -------------------------------
 

@@ -140,15 +140,6 @@ class YM2203(Chip):
     NAME = "YM2203"
     INSTRUMENT_OUTPUT = True
 
-    FURNACE_DEFAULT_EFFECTS = [
-        "2000",  # SSG tone on, noise off, env off
-        "600F",  #
-    ]
-
-    PERSISTENT_EFFECTS = {
-        "20"  # SSG channel mode
-    }
-
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 6, dualChip)
 
@@ -189,14 +180,8 @@ class YM2203(Chip):
 
         dual = cmd == 0xA5
 
-        ctx.debug.write(f"YM2203 write: reg {register:#02x}, "
-                        f"data {data:08b} (dual: {dual})\n")
-
-        if dual and not self.DUAL:
-            raise SystemExit(
-                f"Malformed!!! Not dual chip, but writing to register {
-                    register}."
-            )
+        self.debugPrintCommand(register, data, dual, ctx)
+        self.dualSanityCheck(register, dual)
 
         match register:
             # frequencies, ssg channels
@@ -260,6 +245,7 @@ class YM2203(Chip):
             case _:
                 # I think all the relevant rest of them are handled?
                 ctx.debug.write("Unsupported register write!\n")
+                self.reportUnknownRegister(register, data, ctx)
 
     def set_psg_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = int(reg >> 1) + 3 + (dual*6)
