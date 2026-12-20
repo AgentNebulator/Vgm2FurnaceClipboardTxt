@@ -11,7 +11,8 @@ PATTERN_SIZE: int = 256
 DIV_ENGINE_VERSION = 260
 
 # Define constants
-CLIPBOARD_STRING: str = f"org.tildearrow.furnace - Pattern Data ({DIV_ENGINE_VERSION})"
+CLIPBOARD_STRING: str = f"org.tildearrow.furnace - Pattern Data ({
+    DIV_ENGINE_VERSION})"
 
 CHROMATIC_SCALE = "C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"
 
@@ -22,6 +23,7 @@ NOTE_NAMES = [
 ]
 
 BLANK_NOTE = "..."
+
 
 def isBlank(string: str) -> bool:
     for c in string:
@@ -51,8 +53,8 @@ def blankChannel() -> dict[Cell, str | None | list[str]]:
         Cell.EFFECT: [],
     }
 
-class FurnaceLine():
 
+class FurnaceLine():
     def __init__(self, channels: int):
         assert channels > 0
         self.channels = [blankChannel() for _ in range(channels)]
