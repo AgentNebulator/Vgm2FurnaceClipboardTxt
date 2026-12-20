@@ -13,7 +13,8 @@ if TYPE_CHECKING:
 def wSwanHz(divisor: int) -> float:
     # "The resulting frequency is calculated as follows:
     # sample rate = 3072000 Hz / (2048 - divisor)."
-    return (3072000 / (2048 - divisor))
+    # octave offset (power of 2) determined experimentally
+    return (3072000 / (2048 - divisor)) / (2 ** 5)
 
 
 class Channel():
@@ -44,8 +45,6 @@ class WSwan(Chip):
             # this offset is on the wiki and maybe removed in VGM logging?
             # since it is otherwise used for dual chip
             register += 0x80
-
-            print(hex(register))
 
             match register:
                 case _ if 0x80 <= register <= 0x87:
@@ -86,7 +85,7 @@ class WSwan(Chip):
     def set_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = ((reg & 0b110) >> 1) + self.get_dual_offset(dual)
 
-        low: bool = bool(reg & 0b1)
+        low: bool = not bool(reg & 0b1)
 
         if low:
             self.freq_divisors[ch] = (self.freq_divisors[ch] & 0xF00) + (data)
