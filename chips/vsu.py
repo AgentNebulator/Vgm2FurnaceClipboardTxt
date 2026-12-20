@@ -162,7 +162,7 @@ class VSU(Chip):
                     wantLegato = not self.keyedOnThisRow[ch]
                     if wantLegato != self.legatoOn[ch]:
                         self.legatoOn[ch] = wantLegato
-                        self.writeEffect(ch, 0xEA, int(wantLegato), ctx)
+                        #self.writeEffect(ch, 0xEA, int(wantLegato), ctx) this breaks stuff i think i did it wrong
                     self.lastNote[ch] = noteName
                     self.writeNote(ch, noteName, ctx)
             self.pendingNote[ch] = False
