@@ -22,7 +22,6 @@ class VSU(Chip):
         self.debugPrintCommand(register, data, dual, ctx)
         self.dualSanityCheck(register, dual)
 
-        # AUDF, one register per channel (0x00, 0x02, 0x04, 0x06)
         match register:
             case _:
                 self.reportUnknownRegister(register, data, ctx)
