@@ -7,5 +7,5 @@ from chips.vsu import VSU
 
 
 CHIP_CLASSES: dict[str, type[Chip]] = {
-    cls.NAME: cls for cls in (YM2203, Pokey, SAA1099, HuC6280, VSU)
+    cls.NAME: cls for cls in (YM2203,Pokey, SAA1099, HuC6280, VSU)
 }
