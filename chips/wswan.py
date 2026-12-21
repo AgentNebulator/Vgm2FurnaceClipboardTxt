@@ -309,6 +309,7 @@ class WSwan(Chip):
 
         effect = (left_pan << 4) + right_pan
 
+        self.writeVolume(ch, 0xF, effect, ctx)
         self.writeEffect(ch, 0x08, effect, ctx)
 
     def set_speaker_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
