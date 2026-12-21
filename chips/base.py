@@ -42,10 +42,9 @@ class Wavetable:
         data += body
         return data
 
-# Helper method based off a similar one from MAME
-
 
 def bit(data: int, bitIndex: int) -> int:
+    # Helper method based off a similar one from MAME
     return (data >> bitIndex) & 1
 
 
@@ -175,7 +174,7 @@ class Chip:
             ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{inst:02}.fui"
         data = instrument.get_instrument_data(ctx)
 
-        # overwrite previous instruments
+        # overwrite previous files
         if os.path.exists(filepath):
             os.remove(filepath)
 
@@ -200,12 +199,12 @@ class Chip:
             ctx.debug.write(f"Wavetable: {i}\n")
             data = inst.get_wavetable_data()
 
-            # overwrite previous instruments
+            # overwrite previous files
             if os.path.exists(filepath):
                 os.remove(filepath)
 
-            with open(filepath, 'wb') as ifile:
-                ifile.write(data)
+            with open(filepath, 'wb') as wfile:
+                wfile.write(data)
 
         ctx.debug.write("-=- End Wavetable Info -=-\n")
 
