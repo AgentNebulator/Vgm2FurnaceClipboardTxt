@@ -10,16 +10,18 @@ if TYPE_CHECKING:
 # This clutters up the debug like crazy, disabling it
 SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG = False
 
+
 class Instrument:
     def get_instrument_data(self, ctx: ContextManager) -> bytearray:
         raise NotImplementedError(
             f"{type(self).__name__} has no get_instrument_data yet")
 
+
 class Wavetable:
     def __init__(self, samples: list[int], maximum: int, name: str = ""):
         self.samples = list(samples)    # make a copy
         self.maximum = maximum          # chip-specific
-        self.name    = name
+        self.name = name
 
     def get_wavetable_data(self) -> bytearray:
         # get the data to write to a file from the raw samples
@@ -31,7 +33,7 @@ class Wavetable:
         body += self.maximum.to_bytes(4, "little")  # maximum
         for sample in self.samples:
             body += sample.to_bytes(4, "little")  # one 4-byte int each
-        data = bytearray() # the data to write
+        data = bytearray()  # the data to write
         data += b"-Furnace waveta-"  # 16-byte magic
         data += DIV_ENGINE_VERSION.to_bytes(2, "little")
         data += (0).to_bytes(2, "little")  # reserved
@@ -41,8 +43,11 @@ class Wavetable:
         return data
 
 # Helper method based off a similar one from MAME
+
+
 def bit(data: int, bitIndex: int) -> int:
     return (data >> bitIndex) & 1
+
 
 class Chip:
     """Common interface for all the chip handlers."""
@@ -58,7 +63,7 @@ class Chip:
     # Effects you don't need to place on row one cuz they match Furnace's default
     FURNACE_DEFAULT_EFFECTS = []
 
-    VOLUME_ZERO_IS_NOTE_OFF: bool = True # most but not all chips
+    VOLUME_ZERO_IS_NOTE_OFF: bool = True  # most but not all chips
 
     BASE_PERSISTENT_EFFECTS: set[str] = {"08"}  # Effects for de-dupeing
 
@@ -73,7 +78,8 @@ class Chip:
         self.overallVolume = [-1] * self.CHANNELS
         self.effectPanL = [-1] * self.CHANNELS
         self.effectPanR = [-1] * self.CHANNELS
-        self.PERSISTENT_EFFECTS = set(getattr(self, "PERSISTENT_EFFECTS", ())) | self.BASE_PERSISTENT_EFFECTS
+        self.PERSISTENT_EFFECTS = set(
+            getattr(self, "PERSISTENT_EFFECTS", ())) | self.BASE_PERSISTENT_EFFECTS
 
     # For super nice object oriented cleanness, i wonder if it would make sense to have like
     # a "channel" class that it has instead of having a bunch of variables that get indexed by channel
@@ -111,7 +117,8 @@ class Chip:
         # TODO: Detune is currently discarded cuz the math isn't correct yet...
         #  it doesn't handle original chip deviation from standard tuning
         if detune != 80:
-            ctx.debug.write(f"Warning, discarded detune E5{detune:02X} because detune isn't implemented")
+            ctx.debug.write(f"Warning, discarded detune E5{
+                            detune:02X} because detune isn't implemented\n")
         # self.write(channel, "effect", f"E5{detune:02X}", ctx)
 
     def writeNoteOff(self, channel: int, ctx: ContextManager):
@@ -156,7 +163,8 @@ class Chip:
 
         target = min(channelRange,
                      key=lambda c: len(ctx.currentLine.getEffects(c)))
-        ctx.debug.write(f"Placing {value} on channel {target} of {channelRange}\n")
+        ctx.debug.write(f"Placing {value} on channel {
+                        target} of {channelRange}\n")
         self.writeEffect(target, effectName, effectParameter, ctx)
         return True
 
@@ -188,7 +196,7 @@ class Chip:
         ctx.debug.write("-=- Wavetable Info -=-\n")
         for i, inst in enumerate(wavetables):
             filepath = f"{
-            ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{i:02}.fuw"
+                ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{i:02}.fuw"
             ctx.debug.write(f"Wavetable: {i}\n")
             data = inst.get_wavetable_data()
 
@@ -207,13 +215,14 @@ class Chip:
         if isDualCommand and not self.DUAL:
             raise SystemExit(
                 f"Malformed!!! Not dual chip, but writing to register {
-                register:02X}."
+                    register:02X}."
             )
 
     def debugPrintCommand(self, register: int, data: int, dual: bool, ctx: ContextManager):
         if SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG:
             ctx.debug.write(f"{self.NAME} write: reg {register:#02x}, "
-                        f"data {data:08b} (dual: {dual})\n")
+                            f"data {data:08b} (dual: {dual})\n")
 
     def reportUnknownRegister(self, register: int, data: int, ctx: ContextManager):
-        ctx.debug.write(f"unknown {self.NAME} register {register:02X} (data written was {data:02X})")
+        ctx.debug.write(f"unknown {self.NAME} register {
+                        register:02X} (data written was {data:02X})")
