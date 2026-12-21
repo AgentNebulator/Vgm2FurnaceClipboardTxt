@@ -126,9 +126,6 @@ class WSwan(Chip):
                     self.wavetable_memory_dual[mem_location] = [
                         [0] * 16 for _ in range(4)]
                 self.wavetable_memory_dual[mem_location][channel][wave_entry] = value
-
-            if self.WRITTEN_WAVETABLES:
-                print("bruh")
         else:
             raise SystemExit(f"Unknown command to WSwan: {cmd}")  # what
 
@@ -202,8 +199,8 @@ class WSwan(Chip):
             wavetable_memory = self.wavetable_memory if not dual else self.wavetable_memory_dual
 
             if offset not in wavetable_memory:
-                print(wavetable_memory)
-                print("WSwan error: set wavetable from invalid memory address")
+                ctx.debug.write(
+                    "WSwan error: set wavetable from invalid memory address\n")
                 return
             wavetable_memory = wavetable_memory[offset]
 
