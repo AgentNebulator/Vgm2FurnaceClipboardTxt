@@ -167,6 +167,8 @@ class WSwan(Chip):
             if left == right:
                 self.writeVolume(ch, right, ctx)
             else:
+                # panned volume always relative to full volume
+                self.writeVolume(ch, 0xF, ctx)
                 self.writeEffect(ch, 0x08, data, ctx)
 
     def set_sweep_amt(self, reg: int, data: int, dual: bool, ctx: ContextManager):
