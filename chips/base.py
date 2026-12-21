@@ -158,11 +158,11 @@ class Chip:
         value = formatEffect(effectName, effectParameter)
 
         for ch in channelRange:
-            if value in ctx.currentLine.getEffects(ch):
+            if value in ctx.currentLine.getEffectStrings(ch):
                 return True  # already placed somewhere in the range this row
 
         target = min(channelRange,
-                     key=lambda c: len(ctx.currentLine.getEffects(c)))
+                     key=lambda c: len(ctx.currentLine.getEffectStrings(c)))
         ctx.debug.write(f"Placing {value} on channel {
                         target} of {channelRange}\n")
         self.writeEffect(target, effectName, effectParameter, ctx)
