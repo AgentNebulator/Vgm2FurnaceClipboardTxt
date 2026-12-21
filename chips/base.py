@@ -11,6 +11,11 @@ if TYPE_CHECKING:
 SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG = False
 
 
+def bit(data: int, bitIndex: int) -> int:
+    # Helper method based off a similar one from MAME
+    return (data >> bitIndex) & 1
+
+
 class Instrument:
     def get_instrument_data(self, ctx: ContextManager) -> bytearray:
         raise NotImplementedError(
@@ -43,18 +48,13 @@ class Wavetable:
         return data
 
 
-def bit(data: int, bitIndex: int) -> int:
-    # Helper method based off a similar one from MAME
-    return (data >> bitIndex) & 1
-
-
 class Chip:
     """Common interface for all the chip handlers."""
 
     Cell = Cell
 
     NAME: str  # name of the chip
-    INSTRUMENT_OUTPUT: bool = False       # whether the chip makes .fui files
+    INSTRUMENT_OUTPUT: bool = False    # whether the chip makes .fui files
 
     WAVETABLE_OUTPUT: bool = False     # whether the chip makes .fui files
     WRITTEN_WAVETABLES: bool = False   # whether the chip has already made .fuw files
@@ -183,7 +183,7 @@ class Chip:
 
         ctx.debug.write(f"-=- End Instrument {inst} -=-\n")
 
-    def flushRow(self, ctx: ContextManager):
+    def getFurnaceChannels(self, ctx: ContextManager):
         """Call right before the end of a row."""
         pass
 
