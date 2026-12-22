@@ -38,6 +38,8 @@ INSTRUMENT_EFFECT_THRESHOLD = 2
 
 
 class OPNInstrument(Instrument):
+    TYPE = 1 # FM
+
     def __init__(self):
         self.detune = [0, 0, 0, 0]
         self.multiplier = [0, 0, 0, 0]
@@ -53,31 +55,26 @@ class OPNInstrument(Instrument):
         self.feedback = 0
         self.algorithm = 0
 
-    def get_instrument_data(self, ctx: ContextManager) -> bytearray:
+    def features(self, ctx: ContextManager) -> list[tuple[bytes, bytearray]]:
         # SOURCE: https://github.com/tildearrow/furnace/blob/master/papers/newIns.md
         # and manual experimentation to determine what parameters are on YM2203
         # this could be more efficient but i wanted it to be readable
 
-        data = bytearray(12+37)    # size of header + fm feature
+        payload = bytearray(37)    # size of fm feature
 
-        data[0:4] = b"FINS"        # format magic
-        data[4:6] = [0xE8, 0x0]    # version (232)
-        data[6:8] = [0x1, 0x0]     # type (1, FM)
-        data[8:10] = b"FM"         # feature code
-        data[10:12] = [0x25, 0x0]  # remaining length (37 bytes)
         # upper bits all ops enabled, lower bits 4 ops
-        data[12] = 0b1111_0100
+        payload[0] = 0b1111_0100
         # |x| ALG |x| FB  |
-        data[13] = (self.algorithm << 4) + self.feedback
+        payload[1] = (self.algorithm << 4) + self.feedback
         # buncha stuff not on the YM2203
-        data[14:17] = [0x0, 0x0, 0x0]
+        payload[2:5] = [0x0, 0x0, 0x0]
 
         ctx.debug.writelines([
             f"Feedback: {self.feedback}\n",
             f"Algorithm: {self.algorithm}\n",
         ])
 
-        offset = 17
+        offset = 5
         op_block = 8
 
         # doesn't use OPERATOR_INDEXES because
@@ -87,26 +84,26 @@ class OPNInstrument(Instrument):
             index = offset + (op * op_block)
             # |r| D T |  MULT |
             # r is not on the YM2203 that i can tell
-            data[index] = (self.detune[op] << 4) + self.multiplier[op]
+            payload[index] = (self.detune[op] << 4) + self.multiplier[op]
             # |s|     T L     |
             # s also not on YM2203
-            data[index+1] = self.total_level[op]
+            payload[index+1] = self.total_level[op]
             # |R S|v|   A R   |
             # RS is key scale, v not on YM2203
-            data[index+2] = (self.key_scale[op] << 6) + self.attack[op]
+            payload[index+2] = (self.key_scale[op] << 6) + self.attack[op]
             # |A|KSL|   D R   |
             # A is AM, it's in the editor but does nothing on YM2203
-            data[index+3] = self.decay[op]
+            payload[index+3] = self.decay[op]
             # |e|KVS|   D2R   |
             # KVS was always 10 from my testing
-            data[index+4] = 0b0100_0000 + self.sustain[op]
+            payload[index+4] = 0b0100_0000 + self.sustain[op]
             # |  S L  |  R R  |
-            data[index+5] = (self.sustain_level[op] << 4) + self.release[op]
+            payload[index+5] = (self.sustain_level[op] << 4) + self.release[op]
             # |  DVB  |  SSG  |
-            data[index+6] = self.ssg_envelope[op]
+            payload[index+6] = self.ssg_envelope[op]
             # | DAM |DT2| W S |
             # none of these on the YM2203
-            data[index+7] = 0x0
+            payload[index+7] = 0x0
 
             # debug output
             env_active: bool = self.ssg_envelope[op] >= 8
@@ -127,8 +124,7 @@ class OPNInstrument(Instrument):
                 "\n",
             ])
 
-        return data
-
+        return [(b"FM", payload)]
 
 class SSGMode(StrEnum):
     TONE = auto()
@@ -168,11 +164,7 @@ class YM2203(Chip):
         self.fm_instruments: list[OPNInstrument] = [
             OPNInstrument() for _ in range(self.CHANNELS)]
 
-        # fm instrument file tracking
-        self.WRITTEN_INSTRUMENTS: list[bool] = [
-            False for _ in range(self.CHANNELS)]
 
-        self.INSTRUMENT_NUMS: list[int] = [-1] * self.CHANNELS
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         register = operands[0]
@@ -341,14 +333,10 @@ class YM2203(Chip):
 
         self.place_effect(channels, 0x22, effect, ctx)
 
+
+
     def write_fm_note(self, ch: int, dual: bool, ctx: ContextManager):
-        if self.WRITTEN_INSTRUMENTS[ch]:
-            inst = self.INSTRUMENT_NUMS[ch]
-        else:  # create new instrument
-            inst = max(self.INSTRUMENT_NUMS) + 1
-            self.INSTRUMENT_NUMS[ch] = inst
-            self.write_instrument_file(inst, self.fm_instruments[ch], ctx)
-            self.WRITTEN_INSTRUMENTS[ch] = True
+        inst = self.currentInstrument(ch, self.fm_instruments[ch], ctx)
 
         hz = fmHz(self.fm_freqs[ch], self.fm_block[ch], self.CLOCK_SPEED)
         if hz > 0:

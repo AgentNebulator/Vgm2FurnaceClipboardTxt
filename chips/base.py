@@ -2,6 +2,7 @@ from __future__ import annotations
 import os
 from furnacehelper import hzToNoteName, Cell, formatEffect, DIV_ENGINE_VERSION, isBlank
 from typing import TYPE_CHECKING, Sequence
+from collections.abc import Hashable
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
@@ -15,11 +16,55 @@ def bit(data: int, bitIndex: int) -> int:
     # Helper method based off a similar one from MAME
     return (data >> bitIndex) & 1
 
+DIV_INSTRUMENT_VERSION = 232 # TODO shouldn't this be 260? not changing it cuz im scared of breaking stuff lol
+
+def macroBlock(code: int, values: list[int], wordSize: int = 2,
+               loop: int = 0xFF, release: int = 0xFF, speed: int = 1) -> bytearray:
+    # code, length, loop, release, mode, flags, delay, speed, then length*wordSize of data
+    sizeBits = {1: 0, 2: 2, 4: 3}[wordSize]   # 8-bit unsigned, 16-bit signed, 32-bit signed
+    block = bytes([code, len(values), loop, release,
+                   0x00, # mode: 0 normal, 1 ADSR, 2 LFO
+                   sizeBits << 6, # bits 6-7 word size, 1-2 type, 0 open in editor
+                   0x00, # delay
+                   speed])
+    for v in values:
+        block += v.to_bytes(wordSize, "little", signed=(wordSize > 1))
+    return bytearray(block)
+
+def macroFeature(*blocks: bytearray) -> tuple[bytes, bytearray]:
+    payload = bytearray()
+    for block in blocks:
+        payload += block
+    payload += bytes([0xFF])
+    return b"MA", payload
 
 class Instrument:
-    def get_instrument_data(self, ctx: ContextManager) -> bytearray:
+    TYPE: int # .fui instrument type number
+
+    def features(self, ctx: ContextManager) -> list[tuple[bytes, bytearray]]:
+        """Each feature block as (2-char code, payload)."""
         raise NotImplementedError(
-            f"{type(self).__name__} has no get_instrument_data yet")
+            f"{type(self).__name__} has no features yet!")
+
+    def key(self) -> Hashable:
+        # Identity for dedupe. equal keys must mean interchangeable instruments.
+        # Basically just every attribute
+        return tuple(
+            (name, tuple(value) if isinstance(value, list) else value)
+            for name, value in sorted(self.__dict__.items()))
+
+    def get_instrument_data(self, ctx: ContextManager) -> bytearray:
+        # SOURCE: https://github.com/tildearrow/furnace/blob/master/papers/newIns.md
+        data = bytearray(b"FINS")
+        data += DIV_INSTRUMENT_VERSION.to_bytes(2, "little")
+        data += self.TYPE.to_bytes(2, "little")
+        for code, payload in self.features(ctx):
+            data += code
+            data += len(payload).to_bytes(2, "little")
+            data += payload
+        return data
+
+
 
 class Wavetable:
     def __init__(self, samples: list[int], maximum: int, name: str = ""):
@@ -46,6 +91,9 @@ class Wavetable:
         data += body
         return data
 
+def signed8(data: int) -> int:
+    # reinterpret an unsigned byte as signed, like a (int8_t) cast in C
+    return (data ^ 0x80) - 0x80
 
 class Chip:
     """Common interface for all the chip handlers."""
@@ -90,6 +138,15 @@ class Chip:
 
         self.lastVolume: list[int | None] = [None] * self.CHANNELS
 
+        self.reported: list[set[str]] = [set() for _ in range(self.CHANNELS)]
+
+        # instrument file tracking
+        self.WRITTEN_INSTRUMENTS: list[bool] = [
+            False for _ in range(self.CHANNELS)]
+
+        self.INSTRUMENT_NUMS: list[int] = [-1] * self.CHANNELS
+        self.INSTRUMENT_CACHE: dict[Hashable, int] = {}
+
     # For super nice object oriented cleanness, i wonder if it would make sense to have like
     # a "channel" class that it has instead of having a bunch of variables that get indexed by channel
     # This is how MAME does it already. However, this refactor would be really scary so not doing it myself
@@ -118,7 +175,9 @@ class Chip:
             # Could possibly put the instrument part into a different function, not sure if needed.
             self.write(channel, Cell.INSTRUMENT, f"{instrument:02X}", ctx)
 
-    def applyDetune(self, channel: int, detune: int, ctx: ContextManager):
+    def applyDetune(self, channel: int, detune: int | None, ctx: ContextManager):
+        if detune is None:
+            return
         # TODO: Detune is currently discarded cuz the math isn't figured out yet...
         #  it doesn't handle original chip deviation from standard tuning
         if detune != 0x80: # when detune is implemented, remove this guard cuz otherwise it won't return to neutral
@@ -252,3 +311,27 @@ class Chip:
     def configureFromHeader(self, headers: bytes):
         #Chips needing header fields beyond the clock can override this.
         pass
+
+    def reportOnce(self, ch: int, key: str, message: str, ctx: ContextManager):
+        if key not in self.reported[ch]:
+            self.reported[ch].add(key)
+            ctx.debug.write(message)
+
+    def currentInstrument(self, channel: int, instrument: Instrument,
+                          ctx: ContextManager) -> int:
+        # This channel's instrument number. Write a new file if its params changed
+        # and no identical instrument exists yet.
+        if not self.WRITTEN_INSTRUMENTS[channel]:
+            key = instrument.key()
+            inst = self.INSTRUMENT_CACHE.get(key)
+            if inst is None:
+                inst = len(self.INSTRUMENT_CACHE)
+                if inst > 0xFF:
+                    raise SystemExit(
+                        f"{self.variantName}: more than 256 distinct instruments, "
+                        f"which Furnace's instrument column can't address")
+                self.INSTRUMENT_CACHE[key] = inst
+                self.write_instrument_file(inst, instrument, ctx)
+            self.INSTRUMENT_NUMS[channel] = inst
+            self.WRITTEN_INSTRUMENTS[channel] = True
+        return self.INSTRUMENT_NUMS[channel]

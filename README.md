@@ -16,10 +16,10 @@ Currently supports:
 - AY-3-8910 and variants
 - WonderSwan
 - SCC (K051649)
+- Mikey (Lynx)
 
-We plan to incorporate a few more chips, with a focus on ones that don't have other good tools ...and excluding ones where it doesn't make sense to make rips in a tracker at all (looking at you, Genesis)!
-Current goals:
-- Lynx (Mikey)
+We may incorporate a few more chips, with a focus on ones that don't have other good tools ...and excluding ones where it doesn't make sense to make rips in a tracker at all (looking at you, Genesis)!
+Current stretch goal:
 - Apple IIgs (stretch goal)
 
 Most notable inaccuracies:
