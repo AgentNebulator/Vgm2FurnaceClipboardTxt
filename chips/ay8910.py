@@ -73,6 +73,8 @@ class AY8910(Chip):
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 3, dualChip)
 
+        # TODO: give some indication to the user that "Microchip AY8930" is a separate chip in Furnace
+
         self.m_regs = [0] * 32
         self.m_mode = 0
         self.m_feature = 0 # default
