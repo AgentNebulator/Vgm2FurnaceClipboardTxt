@@ -22,6 +22,9 @@ class WSwan(Chip):
 
     WAVETABLE_OUTPUT = True
 
+    # turning this off temporarily because it fixes issues
+    VOLUME_ZERO_IS_NOTE_OFF = False
+
     FURNACE_DEFAULT_EFFECTS = [
         "1100",  # noise disabled
         "1200",  # sweep disabled
@@ -181,9 +184,10 @@ class WSwan(Chip):
 
     def set_noise_control(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         tap_mode = data & 0b0000_0111
-        self.noise_tap = tap_mode
+        self.noise_tap = tap_mode+1
 
-        self.writeEffect(3 + self.get_dual_offset(dual), 0x11, tap_mode+1, ctx)
+        self.writeEffect(3 + self.get_dual_offset(dual),
+                         0x11, self.noise_tap, ctx)
 
     def output_wavetables(self, ctx: ContextManager):
         # this is beautiful in a twisted way
@@ -217,7 +221,7 @@ class WSwan(Chip):
             self.write_wavetable_files(wavetables, ctx)
 
     def set_wavetables(self, reg: int, data: int, dual: bool, ctx: ContextManager):
-        ctx.debug.write("set wavetables\n")
+        ctx.debug.write("Setting wavetables.\n")
         if not dual:
             self.wavetable_offset = data
         else:
