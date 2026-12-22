@@ -23,11 +23,11 @@ Current goals:
 - Apple IIgs (stretch goal)
 
 Most notable inaccuracies:
-- Fine pitch events (pitch bends and other detuning) are totally discarded across the board
+- Fine pitch events (pitch bends and other detuning) are totally discarded across the board. The discarded info is written to debug so you can hopefully figure it out by cross-referencing.
 - HuC6280 has weird buggy noise, so you may want to replace it with a rendered stem in your rip.
 - HuC6280 has no sample support.
 - VSU is very buggy especially with note lengths, you should adjust those by ear.
-- WonderSwan volume and noise are busted
+- WonderSwan samples are a bit buggy
 
 See the Issues tab for a list of other known bugs.
 
