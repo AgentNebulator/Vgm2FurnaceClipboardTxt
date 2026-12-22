@@ -151,7 +151,7 @@ class WSwan(Chip):
         # but this spams a lot of volumes so only write when it changes too
 
         changed: bool = self.panning_vols[ch] != data
-        print(hex(self.panning_vols[ch]), hex(data), changed)
+        # print(hex(self.panning_vols[ch]), hex(data), changed)
         self.panning_vols[ch] = data
 
         if changed:
@@ -303,7 +303,7 @@ class WSwan(Chip):
 
         effect = (left_pan << 4) + right_pan
 
-        self.writeVolume(ch, 0xF, effect, ctx)
+        self.writeVolume(ch, 0xF, ctx)
         self.writeEffect(ch, 0x08, effect, ctx)
 
     def set_speaker_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
