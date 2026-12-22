@@ -216,7 +216,7 @@ def hzToNoteName(hz) -> tuple[str, int]:
         noteIndex = min(noteIndex, len(NOTE_NAMES))
         return NOTE_NAMES[noteIndex - 1], furnaceDetune
 
-    return BLANK_NOTE, 0  # blank initialized state
+    return BLANK_NOTE, 0x80  # blank initialized state
 
 
 def patternHeader(patternIndex: int):

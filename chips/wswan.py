@@ -22,18 +22,19 @@ class WSwan(Chip):
 
     WAVETABLE_OUTPUT = True
 
-    FURNACE_DEFAULT_EFFECTS = [
-        "1100",  # noise disabled
-        "1200",  # sweep disabled
-        "2001"   # internal speaker at 100% vol
-    ]
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 4, dualChip)
 
-        self.PERSISTENT_EFFECTS = Chip.BASE_PERSISTENT_EFFECTS | {
+        self.CHIP_PERSISTENT_EFFECTS = {
             "10", "11", "12", "13", "20"  # all supported effects
         }
+
+        self.CHIP_FURNACE_DEFAULT_EFFECTS = [
+            "1100",  # noise disabled
+            "1200",  # sweep disabled
+            "2001"  # internal speaker at 100% vol
+        ]
 
         self.freq_divisors = [0] * self.CHANNELS
         self.freqs = [0] * self.CHANNELS

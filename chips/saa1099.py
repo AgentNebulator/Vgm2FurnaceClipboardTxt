@@ -17,12 +17,7 @@ def saa1099Hz(frequency, octave: int, clock):
 class SAA1099(Chip):
     NAME = "SAA1099"
 
-    FURNACE_DEFAULT_EFFECTS = [
-        "1001", # tone on, noise off
-        "08FF", # center panning
-        "1100", # high noise
-        "1200"  # envelope off
-    ]
+
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 6, dualChip)
@@ -46,7 +41,13 @@ class SAA1099(Chip):
         self.effectPanL = [-1] * self.CHANNELS
         self.effectPanR = [-1] * self.CHANNELS
 
-        self.PERSISTENT_EFFECTS = Chip.BASE_PERSISTENT_EFFECTS | {"10", "11", "12"} # mode, noise freq, envelope (pan is already handled by base)
+        self.CHIP_PERSISTENT_EFFECTS = {"10", "11", "12"} # mode, noise freq, envelope (pan is already handled by base)
+        self.CHIP_FURNACE_DEFAULT_EFFECTS = [
+            "1001",  # tone on, noise off
+            "08FF",  # center panning
+            "1100",  # high noise
+            "1200"  # envelope off
+        ]
 
     def envelopeEnable(self, generator: int) -> bool:
         """bit 7 of the bitmask: envelope generator on/off. MAME m_env_enable."""

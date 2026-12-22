@@ -29,10 +29,7 @@ def pokeyHz(audioFrequency, clock, divider, offset):
 class Pokey(Chip):
     NAME = "Pokey"
 
-    FURNACE_DEFAULT_EFFECTS = [
-        "1005",  # square
-        "1100",  # no high clock, no joining, 64 kHz
-    ]
+
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 4, dualChip)
@@ -47,7 +44,11 @@ class Pokey(Chip):
 
         self.lastWave: list[int] = [-1] * self.CHANNELS
 
-        self.PERSISTENT_EFFECTS = Chip.BASE_PERSISTENT_EFFECTS | {"10", "11"}   # waveform, AUDCTL
+        self.CHIP_PERSISTENT_EFFECTS = {"10", "11"}   # waveform, AUDCTL
+        self.CHIP_FURNACE_DEFAULT_EFFECTS = [
+            "1005",  # square
+            "1100",  # no high clock, no joining, 64 kHz
+        ]
 
     def audctlFor(self, channel: int) -> int:
         # AUDCTL is per-chip, pick the one that owns this channel.

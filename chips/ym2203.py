@@ -23,7 +23,7 @@ def fmHz(fnum: int, block: int, clock: int) -> float:
     # extremely scary that the block is not necessary at all
     # tested with a VGM exported from furnace, containing every note
     # all of them were correct
-    return (fnum * (clock / 144) / (2 ** 20))
+    return fnum * (clock / 144) / (2 ** 20)
 
 
 # internal order differs from expected order

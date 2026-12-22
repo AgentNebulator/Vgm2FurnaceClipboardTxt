@@ -3,6 +3,8 @@
 - python adaptation by agentnebulator and faces in the clouds (telescopeman)
 - adapted for the use of high quality ripping on SiIvaGunner
 
+Requires Python 3.12+.
+
 -------------------------------
 
 Currently supports:

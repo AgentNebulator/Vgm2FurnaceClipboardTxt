@@ -2,7 +2,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from math import log2
 from chips.base import Chip, bit, Wavetable
-from furnacehelper import NOTE_NAMES
+from furnacehelper import NOTE_NAMES, hzToNoteName
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
@@ -10,18 +10,16 @@ if TYPE_CHECKING:
 
 VSU_FURNACE_CLOCK = 5_000_000   # see Furnace source code vb.cpp:638, it's hardcoded
 
-def freqToNote(F) -> int:
-    period = 2048 - F  # F is the 11-bit value from FQL/FQH
+def freqToNote(F) -> tuple[str, int]:
+    period = 2048 - F
     base = VSU_FURNACE_CLOCK / (16 * period)
-    note = round(57 + 12 * log2(base / 27.5))  # 27.5 == tuning * 0.0625
-    return max(0, min(note - 60, len(NOTE_NAMES) - 1))
+    return hzToNoteName(base)
 
 class VSU(Chip):
     NAME = "VSU" # aka Virtual Boy Sound Unit. This is the name in the source code of the apps we use
 
     WAVETABLE_OUTPUT = True
 
-    FURNACE_DEFAULT_EFFECTS = ["08FF", "1100", "1200"]  # center panning full volume, noise mode off
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 6, dualChip)
@@ -48,7 +46,8 @@ class VSU(Chip):
 
         self.modWavePending = False
 
-        self.PERSISTENT_EFFECTS = Chip.BASE_PERSISTENT_EFFECTS | {"10", "11", "12", "13", "15", "EA"}  # waveform, noise length, mod waveform
+        self.CHIP_PERSISTENT_EFFECTS = {"10", "11", "12", "13", "15", "EA"}  # waveform, noise length, mod waveform
+        self.CHIP_FURNACE_DEFAULT_EFFECTS = ["08FF", "1100", "1200"]  # center panning full volume, noise mode off
 
         if self.CLOCK_SPEED != VSU_FURNACE_CLOCK:
             print(
@@ -155,9 +154,10 @@ class VSU(Chip):
     def flushRow(self, ctx: ContextManager):
         for ch in range(self.CHANNELS):
             if self.pendingNote[ch]:
-                noteName = NOTE_NAMES[freqToNote(self.frequency[ch])]
+                noteName, detune = freqToNote(self.frequency[ch])
                 # decide the note before touching legato, so EAxx isn't spent
                 # on a note that get de-duped away
+                self.applyDetune(ch, detune, ctx)
                 if noteName != self.lastNote[ch]:
                     wantLegato = not self.keyedOnThisRow[ch]
                     if wantLegato != self.legatoOn[ch]:

@@ -6,7 +6,17 @@ from chips.huc6280 import HuC6280
 from chips.ay8910 import AY8910
 from chips.wswan import WSwan
 from chips.vsu import VSU
+from chips.k051649 import K051649
 
 CHIP_CLASSES: dict[str, type[Chip]] = {
-    cls.NAME: cls for cls in (YM2203,Pokey, SAA1099, HuC6280, VSU, AY8910, WSwan)
+    cls.NAME: cls for cls in (
+      YM2203,
+      Pokey,
+      SAA1099,
+      HuC6280,
+      VSU,
+      AY8910,
+      WSwan,
+      K051649
+    )
 }
