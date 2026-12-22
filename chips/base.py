@@ -183,7 +183,7 @@ class Chip:
 
         ctx.debug.write(f"-=- End Instrument {inst} -=-\n")
 
-    def getFurnaceChannels(self, ctx: ContextManager):
+    def flushRow(self, ctx: ContextManager):
         """Call right before the end of a row."""
         pass
 

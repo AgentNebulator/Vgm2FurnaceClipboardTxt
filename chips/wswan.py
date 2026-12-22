@@ -150,9 +150,9 @@ class WSwan(Chip):
         # it makes more sense (to me) to provide it as a volume
         # but this spams a lot of volumes so only write when it changes too
 
-        prev_panning_vol = self.panning_vols[ch]
+        changed: bool = self.panning_vols[ch] != data
+        print(hex(self.panning_vols[ch]), hex(data), changed)
         self.panning_vols[ch] = data
-        changed: bool = prev_panning_vol == data
 
         if changed:
             left = (data & 0b1111_0000) >> 4
