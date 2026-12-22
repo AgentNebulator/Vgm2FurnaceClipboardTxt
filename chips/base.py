@@ -157,15 +157,19 @@ class Chip:
         value = formatEffect(effectName, effectParameter)
 
         for ch in channelRange:
-            if value in ctx.currentLine.getEffects(ch):
-                return True  # already placed somewhere in the range this row
+            for existingEffect in ctx.currentLine.getEffects(ch):
+                if existingEffect[:2] == value[:2]:
+                    # equivalent effect placed somewhere in the range this row
+                    # so can just update it in-place
+                    self.writeEffect(ch, effectName, effectParameter, ctx)
+                    return False # just wrote over an existing effect
 
         target = min(channelRange,
                      key=lambda c: len(ctx.currentLine.getEffects(c)))
         ctx.debug.write(f"Placing {value} on channel {
                         target} of {channelRange}\n")
         self.writeEffect(target, effectName, effectParameter, ctx)
-        return True
+        return True # new value placed
 
     def write_instrument_file(self, inst: int, instrument: Instrument, ctx: ContextManager):
         ctx.debug.write(f"-=- Instrument {inst} -=-\n\n")
