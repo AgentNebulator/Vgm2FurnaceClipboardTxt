@@ -12,9 +12,10 @@ if TYPE_CHECKING:
 
 VOLMAX = 127
 
+
 class MikeyInstrument(Instrument):
 
-    TYPE = 23 # Lynx
+    TYPE = 23  # Lynx
 
     def __init__(self, duty: int = 0):
         self.duty = duty
@@ -43,9 +44,10 @@ class lynxReg(IntEnum):
     MPAN = 0x44,
     MSTEREO = 0x50
 
-class Channel: # AudioChannel
+
+class Channel:  # AudioChannel
     def __init__(self):
-        self.volume: int = 0 # signed
+        self.volume: int = 0  # signed
         self.feedback: int = 0
         self.output: int = 0
         self.shift: int = 0
@@ -71,14 +73,16 @@ class Channel: # AudioChannel
 
         # removed "counter", not relevant to conversion
 
+
 class Mikey(Chip):
-    NAME = "Mikey" # Lynx
+    NAME = "Mikey"  # Lynx
     INSTRUMENT_OUTPUT = True
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 4, dualChip)
 
-        self.mAudioChannels: list[Channel] = [Channel() for _ in range(self.CHANNELS)]
+        self.mAudioChannels: list[Channel] = [
+            Channel() for _ in range(self.CHANNELS)]
         self.mAttenuationLeft = [0x3c] * self.CHANNELS
         self.mAttenuationRight = [0x3c] * self.CHANNELS
         self.mPan = [0xff] * (1 + dualChip)
@@ -90,7 +94,6 @@ class Mikey(Chip):
         self.CHIP_FURNACE_DEFAULT_EFFECTS = ["08FF"]
         self.lastNote: list[str | None] = [None] * self.CHANNELS
         self.lfsrWritten: list[bool] = [False] * self.CHANNELS
-
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         address = operands[0]
@@ -118,7 +121,8 @@ class Mikey(Chip):
                 case lynxReg.OUTPUT:
                     self.mAudioChannels[idx].output = value
                     self.reportOnce(idx, "dac",
-                                    f"{self.variantName} ch{idx}: OUTPUT written directly — "
+                                    f"{self.variantName} ch{
+                                        idx}: OUTPUT written directly — "
                                     f"channel may be playing PCM, derived notes will be wrong\n", ctx)
                 case lynxReg.SHIFT:
                     self.mAudioChannels[idx].shift = value
@@ -130,8 +134,8 @@ class Mikey(Chip):
                         self.WRITTEN_INSTRUMENTS[idx] = False
                     self.mAudioChannels[idx].control = value
                 case lynxReg.COUNTER:
-                    pass # Not relevant to conversion
-                case lynxReg.OTHER: # high nibble -> shift register bits 8-11, low nibble -> timer
+                    pass  # Not relevant to conversion
+                case lynxReg.OTHER:  # high nibble -> shift register bits 8-11, low nibble -> timer
                     self.mAudioChannels[idx].other = value
                     self.lfsrWritten[idx] = True
         else:
@@ -176,13 +180,15 @@ class Mikey(Chip):
 
             if channel.backup == 0 and channel.clockSelect() == 0:
                 self.reportOnce(ch, "maxrate",
-                                f"{self.variantName} ch{ch}: backup 0 at fastest clock — LFSR at max rate, "
+                                f"{self.variantName} ch{
+                                    ch}: backup 0 at fastest clock — LFSR at max rate, "
                                 f"probably noise; emitted note is nominal\n", ctx)
 
             if channel.AUD_CNTEN() and not channel.AUD_RELOAD():
                 self.reportOnce(ch, "oneshot",
-                    f"{self.variantName} ch{ch}: counting without reload — one-shot, "
-                    f"emitted as a sustained note\n", ctx)
+                                f"{self.variantName} ch{
+                                    ch}: counting without reload — one-shot, "
+                                f"emitted as a sustained note\n", ctx)
 
             noteName, detune = self.freqToNote(channel)
             self.applyDetune(ch, detune, ctx)
@@ -192,20 +198,21 @@ class Mikey(Chip):
                 if noteName is None:
                     self.writeNoteOff(ch, ctx)
                 else:
-                    inst = self.currentInstrument(ch, MikeyInstrument(channel.duty()), ctx)
+                    inst = self.currentInstrument(
+                        ch, MikeyInstrument(channel.duty()), ctx)
                     self.writeNote(ch, noteName, ctx, inst)
 
             if self.lfsrWritten[ch]:
                 lfsr = channel.shift | ((channel.other & 0xF0) << 4)
-                self.writeEffect(ch, 0x30 | (lfsr >> 8), lfsr & 0xFF, ctx) # jank but it works
+                # one character name, three character parameter
+                self.writeEffect(ch, 0x3, lfsr, ctx, wideParameter=True)
                 self.lfsrWritten[ch] = False
 
-
-
             volume = self.mAudioChannels[ch].volume
-            self.writeVolume(ch, min(abs(volume), VOLMAX),ctx)
+            self.writeVolume(ch, min(abs(volume), VOLMAX), ctx)
 
             isDual = ch >= self.BASE_CHANNELS
             local = ch - self.get_dual_offset(isDual)
-            panning = (self.sideLevel(local, isDual, True) << 4) | self.sideLevel(local, isDual, False)
+            panning = (self.sideLevel(local, isDual, True) <<
+                       4) | self.sideLevel(local, isDual, False)
             self.writeEffect(ch, 0x08, panning, ctx)

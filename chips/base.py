@@ -16,20 +16,25 @@ def bit(data: int, bitIndex: int) -> int:
     # Helper method based off a similar one from MAME
     return (data >> bitIndex) & 1
 
-DIV_INSTRUMENT_VERSION = 232 # TODO shouldn't this be 260? not changing it cuz im scared of breaking stuff lol
+
+# TODO shouldn't this be 260? not changing it cuz im scared of breaking stuff lol
+DIV_INSTRUMENT_VERSION = 232
+
 
 def macroBlock(code: int, values: list[int], wordSize: int = 2,
                loop: int = 0xFF, release: int = 0xFF, speed: int = 1) -> bytearray:
     # code, length, loop, release, mode, flags, delay, speed, then length*wordSize of data
-    sizeBits = {1: 0, 2: 2, 4: 3}[wordSize]   # 8-bit unsigned, 16-bit signed, 32-bit signed
+    # 8-bit unsigned, 16-bit signed, 32-bit signed
+    sizeBits = {1: 0, 2: 2, 4: 3}[wordSize]
     block = bytes([code, len(values), loop, release,
-                   0x00, # mode: 0 normal, 1 ADSR, 2 LFO
-                   sizeBits << 6, # bits 6-7 word size, 1-2 type, 0 open in editor
-                   0x00, # delay
+                   0x00,  # mode: 0 normal, 1 ADSR, 2 LFO
+                   sizeBits << 6,  # bits 6-7 word size, 1-2 type, 0 open in editor
+                   0x00,  # delay
                    speed])
     for v in values:
         block += v.to_bytes(wordSize, "little", signed=(wordSize > 1))
     return bytearray(block)
+
 
 def macroFeature(*blocks: bytearray) -> tuple[bytes, bytearray]:
     payload = bytearray()
@@ -38,8 +43,9 @@ def macroFeature(*blocks: bytearray) -> tuple[bytes, bytearray]:
     payload += bytes([0xFF])
     return b"MA", payload
 
+
 class Instrument:
-    TYPE: int # .fui instrument type number
+    TYPE: int  # .fui instrument type number
 
     def features(self, ctx: ContextManager) -> list[tuple[bytes, bytearray]]:
         """Each feature block as (2-char code, payload)."""
@@ -63,7 +69,6 @@ class Instrument:
             data += len(payload).to_bytes(2, "little")
             data += payload
         return data
-
 
 
 class Wavetable:
@@ -91,9 +96,11 @@ class Wavetable:
         data += body
         return data
 
+
 def signed8(data: int) -> int:
     # reinterpret an unsigned byte as signed, like a (int8_t) cast in C
     return (data ^ 0x80) - 0x80
+
 
 class Chip:
     """Common interface for all the chip handlers."""
@@ -125,7 +132,8 @@ class Chip:
         self.DUAL: bool = dual_chip  # if it's a dual chip
         self.BASE_CHANNELS: int = base_channels  # channels of a single chip
         self.CHANNELS: int = self.BASE_CHANNELS * (self.DUAL+1)
-        self.variantName = self.NAME # chips with variants can override in configureFromHeader()
+        # chips with variants can override in configureFromHeader()
+        self.variantName = self.NAME
 
         # helper variables for writing panning to furnace without dupes
         # not used for chips without panning obviously
@@ -133,8 +141,8 @@ class Chip:
         self.effectPanL = [-1] * self.CHANNELS
         self.effectPanR = [-1] * self.CHANNELS
 
-        self.CHIP_PERSISTENT_EFFECTS        = set()
-        self.CHIP_FURNACE_DEFAULT_EFFECTS   = []
+        self.CHIP_PERSISTENT_EFFECTS = set()
+        self.CHIP_FURNACE_DEFAULT_EFFECTS = []
 
         self.lastVolume: list[int | None] = [None] * self.CHANNELS
 
@@ -180,7 +188,7 @@ class Chip:
             return
         # TODO: Detune is currently discarded cuz the math isn't figured out yet...
         #  it doesn't handle original chip deviation from standard tuning
-        if detune != 0x80: # when detune is implemented, remove this guard cuz otherwise it won't return to neutral
+        if detune != 0x80:  # when detune is implemented, remove this guard cuz otherwise it won't return to neutral
             ctx.debug.write(f"Warning: discarded {self.variantName} detune E5{
                 detune:02X} on channel {channel} because detune isn't implemented!\n")
 
@@ -217,7 +225,7 @@ class Chip:
 
         self.write(channel, Cell.VOLUME, f"{volume:02X}", ctx)
 
-    def writeEffect(self, channel: int, effectName: int, effectParameter: int, ctx: ContextManager) -> bool:
+    def writeEffect(self, channel: int, effectName: int, effectParameter: int, ctx: ContextManager, wideParameter=False) -> bool:
         # Places an effect in a slot
         if effectName < 0:
             raise SystemExit(f"{self.variantName} ch{channel}: effect ID {
@@ -226,13 +234,15 @@ class Chip:
             raise SystemExit(f"{self.variantName} ch{channel}: effect parameter {
                              effectParameter:#x} out of range")
 
-        value = formatEffect(effectName, effectParameter)
+        value = formatEffect(effectName, effectParameter,
+                             wideParameter=wideParameter)
         self.write(channel, Cell.EFFECT, value, ctx)
         return True
 
-    def place_effect(self, channelRange: Sequence[int], effectName: int, effectParameter: int, ctx: ContextManager) -> bool:
+    def place_effect(self, channelRange: Sequence[int], effectName: int, effectParameter: int, ctx: ContextManager, wideParameter=False) -> bool:
         # Places an effect in any of a range of channels, opting for the least wide one
-        value = formatEffect(effectName, effectParameter)
+        value = formatEffect(effectName, effectParameter,
+                             wideParameter=wideParameter)
 
         for ch in channelRange:
             for existingEffect in ctx.currentLine.getEffectStrings(ch):
@@ -240,14 +250,14 @@ class Chip:
                     # equivalent effect placed somewhere in the range this row
                     # so can just update it in-place
                     self.writeEffect(ch, effectName, effectParameter, ctx)
-                    return True # just wrote over an existing effect so no new space taken
+                    return True  # just wrote over an existing effect so no new space taken
 
         target = min(channelRange,
                      key=lambda c: len(ctx.currentLine.getEffectStrings(c)))
         ctx.debug.write(f"Placing {value} on channel {
                         target} of {channelRange}\n")
         self.writeEffect(target, effectName, effectParameter, ctx)
-        return False # new value placed
+        return False  # new value placed
 
     def write_instrument_file(self, inst: int, instrument: Instrument, ctx: ContextManager):
         ctx.debug.write(f"-=- Instrument {inst} -=-\n\n")
@@ -302,14 +312,14 @@ class Chip:
     def debugPrintCommand(self, register: int, data: int, dual: bool, ctx: ContextManager):
         if SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG:
             ctx.debug.write(f"{self.variantName} write: reg {register:#02x}, "
-                        f"data {data:08b} (dual: {dual})\n")
+                            f"data {data:08b} (dual: {dual})\n")
 
     def reportUnknownRegister(self, register: int, data: int, ctx: ContextManager):
         ctx.debug.write(f"unknown {self.variantName} register {
-                    register:02X} (data written was {data:02X})")
+            register:02X} (data written was {data:02X})")
 
     def configureFromHeader(self, headers: bytes):
-        #Chips needing header fields beyond the clock can override this.
+        # Chips needing header fields beyond the clock can override this.
         pass
 
     def reportOnce(self, ch: int, key: str, message: str, ctx: ContextManager):
