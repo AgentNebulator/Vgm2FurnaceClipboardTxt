@@ -11,6 +11,8 @@ Currently supports:
 - SAA1099
 - HuC6280
 - Virtual Boy (VSU)
+- AY-3-8910 and variants
+- WonderSwan
 We plan to incorporate most chips from the original vgm2txttrackers tools, with a priority on ones that don't have other good tools ...and excluding ones where it doesn't make sense to make rips in a tracker at all (looking at you, Genesis)!
 
 Most notable inaccuracies:
@@ -18,6 +20,8 @@ Most notable inaccuracies:
 - HuC6280 has weird buggy noise, so you may want to replace it with a rendered stem in your rip.
 - HuC6280 has no sample support.
 - VSU is very buggy especially with note lengths, you should adjust those by ear.
+- WonderSwan volume and noise are busted
+
 See the Issues tab for a list of other known bugs.
 
 -------------------------------
