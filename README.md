@@ -17,7 +17,10 @@ Currently supports:
 - WonderSwan
 - SCC (K051649)
 
-We plan to incorporate most chips from the original vgm2txttrackers tools, with a priority on ones that don't have other good tools ...and excluding ones where it doesn't make sense to make rips in a tracker at all (looking at you, Genesis)!
+We plan to incorporate a few more chips, with a focus on ones that don't have other good tools ...and excluding ones where it doesn't make sense to make rips in a tracker at all (looking at you, Genesis)!
+Current goals:
+- Lynx (Mikey)
+- Apple IIgs (stretch goal)
 
 Most notable inaccuracies:
 - Fine pitch events (pitch bends and other detuning) are totally discarded across the board
