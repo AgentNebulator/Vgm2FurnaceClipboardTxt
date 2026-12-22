@@ -52,6 +52,7 @@ class WSwan(Chip):
 
         self.sweep_amt: int = 0
         self.sweep_ticks: int = 0
+        self.noise_tap = False
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         if cmd == 0xBC:
@@ -151,7 +152,6 @@ class WSwan(Chip):
         # but this spams a lot of volumes so only write when it changes too
 
         changed: bool = self.panning_vols[ch] != data
-        print(hex(self.panning_vols[ch]), hex(data), changed)
         self.panning_vols[ch] = data
 
         if changed:
@@ -180,9 +180,10 @@ class WSwan(Chip):
         )
 
     def set_noise_control(self, reg: int, data: int, dual: bool, ctx: ContextManager):
-        # TODO: this controls the algorithm that generates noise output
-        # Furnace doesn't have an effect for it, so I'm pretty sure we can't support it
-        ctx.debug.write(f"Ignored WSwan noise control (data {data:08b})\n")
+        tap_mode = data & 0b0000_0111
+        self.noise_tap = tap_mode
+
+        self.writeEffect(3 + self.get_dual_offset(dual), 0x11, tap_mode+1, ctx)
 
     def output_wavetables(self, ctx: ContextManager):
         # this is beautiful in a twisted way
@@ -232,20 +233,40 @@ class WSwan(Chip):
             if not enabled:
                 self.writeNoteOff(ch, ctx)
 
+        prev_sample = self.ch2_sample
+        prev_sweep = self.ch3_sweep
+        prev_noise = self.ch4_noise
         self.ch2_sample = bool(data & 0b0010_0000)
         self.ch3_sweep = bool(data & 0b0100_0000)
         self.ch4_noise = bool(data & 0b1000_0000)
 
-        if not self.ch3_sweep:
-            self.writeEffect(
-                2 + self.get_dual_offset(dual),
-                0x12, 0, ctx
-            )
-        if not self.ch4_noise:
-            self.writeEffect(
-                3 + self.get_dual_offset(dual),
-                0x11, 0, ctx
-            )
+        if prev_sample != self.ch2_sample:
+            # TODO: support
+            pass
+
+        if prev_sweep != self.ch3_sweep:
+            if not self.ch3_sweep:
+                self.writeEffect(
+                    2 + self.get_dual_offset(dual),
+                    0x12, int(self.ch3_sweep), ctx
+                )
+            else:  # sweep enabled now, write the ticks num
+                self.writeEffect(
+                    2 + self.get_dual_offset(dual),
+                    0x12, self.sweep_ticks, ctx
+                )
+
+        if prev_noise != self.ch4_noise:
+            if not self.ch4_noise:
+                self.writeEffect(
+                    3 + self.get_dual_offset(dual),
+                    0x11, 0, ctx
+                )
+            else:
+                self.writeEffect(
+                    3 + self.get_dual_offset(dual),
+                    0x11, self.noise_tap, ctx
+                )
 
     def set_output_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         # there's more data in this write but we don't need it
