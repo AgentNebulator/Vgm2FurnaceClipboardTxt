@@ -206,7 +206,7 @@ class WSwan(Chip):
                 wave_raw = wavetable_memory[ch]
                 # also fix the order in this step
                 wave_samples_nested = [
-                    [byte & 0x0F, (byte & 0xF0 >> 4)] for byte in wave_raw]
+                    [byte & 0x0F, (byte & 0xF0) >> 4] for byte in wave_raw]
                 wave_samples = [
                     s for byte in wave_samples_nested for s in byte]
 
