@@ -21,6 +21,7 @@ Most notable inaccuracies:
 - HuC6280 has no sample support.
 - VSU is very buggy especially with note lengths, you should adjust those by ear.
 - WonderSwan volume and noise are busted
+
 See the Issues tab for a list of other known bugs.
 
 -------------------------------
