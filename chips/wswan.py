@@ -1,7 +1,7 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
 from chips.base import Chip, Wavetable
-from furnacehelper import NOTE_NAMES, hzToNoteName
+from furnacehelper import hzToNoteName
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
@@ -25,7 +25,7 @@ class WSwan(Chip):
     FURNACE_DEFAULT_EFFECTS = [
         "1100",  # noise disabled
         "1200",  # sweep disabled
-        ""
+        "2001"   # internal speaker at 100% vol
     ]
 
     def __init__(self, clockSpeed: int, dualChip: bool):
@@ -50,15 +50,10 @@ class WSwan(Chip):
         self.wavetable_memory = {}  # entries created when needed
         self.wavetable_memory_dual = {}
 
-        # i had no idea how to write wavetable files correctly
-        # seems like they do them in any order
-        self.seen_note = [False] * self.CHANNELS
-
         self.sweep_amt: int = 0
         self.sweep_ticks: int = 0
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
-
         if cmd == 0xBC:
             register = operands[0]
             value = operands[1]
@@ -112,7 +107,6 @@ class WSwan(Chip):
 
             # wavetable commands only specify bits 6-13, top two not used
             mem_location = (mem_offset & 0b0011_1111_1100_0000) >> 6
-            # i think this part is the channel????
             channel = (mem_offset & 0b0000_0000_0011_0000) >> 4
             wave_entry = (mem_offset & 0b0000_0000_0000_1111)
 
@@ -131,7 +125,6 @@ class WSwan(Chip):
 
     def set_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = ((reg & 0b110) >> 1) + self.get_dual_offset(dual)
-        self.seen_note[ch] = True
 
         low: bool = not bool(reg & 0b1)
 
@@ -145,6 +138,7 @@ class WSwan(Chip):
         self.writeNoteFromHz(ch, self.freqs[ch], ctx)
 
     def set_sample(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+        # TODO: support this
         print("Attempted to play sample on WonderSwan. This is not supported!")
 
     def set_panning_vols(self, reg: int, data: int, dual: bool, ctx: ContextManager):
