@@ -22,6 +22,8 @@ class WSwan(Chip):
 
     WAVETABLE_OUTPUT = True
 
+    # turning this off temporarily because it fixes issues
+    VOLUME_ZERO_IS_NOTE_OFF = False
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 4, dualChip)
@@ -53,6 +55,7 @@ class WSwan(Chip):
 
         self.sweep_amt: int = 0
         self.sweep_ticks: int = 0
+        self.noise_tap = False
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         if cmd == 0xBC:
@@ -152,7 +155,6 @@ class WSwan(Chip):
         # but this spams a lot of volumes so only write when it changes too
 
         changed: bool = self.panning_vols[ch] != data
-        # print(hex(self.panning_vols[ch]), hex(data), changed)
         self.panning_vols[ch] = data
 
         if changed:
@@ -181,9 +183,11 @@ class WSwan(Chip):
         )
 
     def set_noise_control(self, reg: int, data: int, dual: bool, ctx: ContextManager):
-        # TODO: this controls the algorithm that generates noise output
-        # Furnace doesn't have an effect for it, so I'm pretty sure we can't support it
-        ctx.debug.write(f"Ignored WSwan noise control (data {data:08b})\n")
+        tap_mode = data & 0b0000_0111
+        self.noise_tap = tap_mode+1
+
+        self.writeEffect(3 + self.get_dual_offset(dual),
+                         0x11, self.noise_tap, ctx)
 
     def output_wavetables(self, ctx: ContextManager):
         # this is beautiful in a twisted way
@@ -206,7 +210,7 @@ class WSwan(Chip):
                 wave_raw = wavetable_memory[ch]
                 # also fix the order in this step
                 wave_samples_nested = [
-                    [byte & 0x0F, (byte & 0xF0 >> 4)] for byte in wave_raw]
+                    [byte & 0x0F, (byte & 0xF0) >> 4] for byte in wave_raw]
                 wave_samples = [
                     s for byte in wave_samples_nested for s in byte]
 
@@ -217,7 +221,7 @@ class WSwan(Chip):
             self.write_wavetable_files(wavetables, ctx)
 
     def set_wavetables(self, reg: int, data: int, dual: bool, ctx: ContextManager):
-        ctx.debug.write("set wavetables\n")
+        ctx.debug.write("Setting wavetables.\n")
         if not dual:
             self.wavetable_offset = data
         else:
@@ -233,20 +237,41 @@ class WSwan(Chip):
             if not enabled:
                 self.writeNoteOff(ch, ctx)
 
+        prev_sample = self.ch2_sample
+        prev_sweep = self.ch3_sweep
+        prev_noise = self.ch4_noise
         self.ch2_sample = bool(data & 0b0010_0000)
         self.ch3_sweep = bool(data & 0b0100_0000)
         self.ch4_noise = bool(data & 0b1000_0000)
 
-        if not self.ch3_sweep:
-            self.writeEffect(
-                2 + self.get_dual_offset(dual),
-                0x12, 0, ctx
-            )
-        if not self.ch4_noise:
-            self.writeEffect(
-                3 + self.get_dual_offset(dual),
-                0x11, 0, ctx
-            )
+        if prev_sample != self.ch2_sample:
+            # TODO: support
+            ctx.debug.write(f"Attempted to change {self.variantName} ch2_sample, but this is unsupported.")
+            pass
+
+        if prev_sweep != self.ch3_sweep:
+            if not self.ch3_sweep:
+                self.writeEffect(
+                    2 + self.get_dual_offset(dual),
+                    0x12, int(self.ch3_sweep), ctx
+                )
+            else:  # sweep enabled now, write the ticks num
+                self.writeEffect(
+                    2 + self.get_dual_offset(dual),
+                    0x12, self.sweep_ticks, ctx
+                )
+
+        if prev_noise != self.ch4_noise:
+            if not self.ch4_noise:
+                self.writeEffect(
+                    3 + self.get_dual_offset(dual),
+                    0x11, 0, ctx
+                )
+            else:
+                self.writeEffect(
+                    3 + self.get_dual_offset(dual),
+                    0x11, self.noise_tap, ctx
+                )
 
     def set_output_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         # there's more data in this write but we don't need it

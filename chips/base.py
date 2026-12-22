@@ -1,6 +1,6 @@
 from __future__ import annotations
 import os
-from furnacehelper import hzToNoteName, Cell, formatEffect, DIV_ENGINE_VERSION
+from furnacehelper import hzToNoteName, Cell, formatEffect, DIV_ENGINE_VERSION, isBlank
 from typing import TYPE_CHECKING, Sequence
 
 if TYPE_CHECKING:
@@ -151,7 +151,10 @@ class Chip:
             raise SystemExit(f"{self.variantName} ch{channel}: volume {
                              volume:#x} out of range!")
         elif self.VOLUME_ZERO_IS_NOTE_OFF and volume == 0:
-            self.writeNoteOff(channel, ctx)
+            # extra check to ensure off doesn't overwrite an actual note
+            currentNote = ctx.currentLine[channel].note
+            if currentNote is None or isBlank(currentNote):
+                self.writeNoteOff(channel, ctx)
 
         self.write(channel, Cell.VOLUME, f"{volume:02X}", ctx)
 
