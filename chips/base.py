@@ -58,12 +58,19 @@ class Chip:
     WAVETABLE_OUTPUT: bool = False     # whether the chip makes .fui files
     WRITTEN_WAVETABLES: bool = False   # whether the chip has already made .fuw files
 
-    # Effects you don't need to place on row one cuz they match Furnace's default
-    FURNACE_DEFAULT_EFFECTS = []
+    BASE_FURNACE_DEFAULT_EFFECTS: list[str] = ["E580"]
 
     VOLUME_ZERO_IS_NOTE_OFF: bool = True  # most but not all chips
 
-    BASE_PERSISTENT_EFFECTS: set[str] = {"08"}  # Effects for de-dupeing
+    BASE_PERSISTENT_EFFECTS: set[str] = {"08", "E5"}  # Effects for de-dupeing
+
+    @property
+    def FURNACE_DEFAULT_EFFECTS(self) -> list[str]:
+        return self.BASE_FURNACE_DEFAULT_EFFECTS + self.CHIP_FURNACE_DEFAULT_EFFECTS
+
+    @property
+    def PERSISTENT_EFFECTS(self) -> set[str]:
+        return self.BASE_PERSISTENT_EFFECTS | self.CHIP_PERSISTENT_EFFECTS
 
     def __init__(self, clock_speed: int, base_channels: int, dual_chip: bool):
         self.CLOCK_SPEED: int = clock_speed
@@ -77,8 +84,11 @@ class Chip:
         self.overallVolume = [-1] * self.CHANNELS
         self.effectPanL = [-1] * self.CHANNELS
         self.effectPanR = [-1] * self.CHANNELS
-        self.PERSISTENT_EFFECTS = set(
-            getattr(self, "PERSISTENT_EFFECTS", ())) | self.BASE_PERSISTENT_EFFECTS
+
+        self.CHIP_PERSISTENT_EFFECTS        = set()
+        self.CHIP_FURNACE_DEFAULT_EFFECTS   = []
+
+        self.lastVolume: list[int | None] = [None] * self.CHANNELS
 
     # For super nice object oriented cleanness, i wonder if it would make sense to have like
     # a "channel" class that it has instead of having a bunch of variables that get indexed by channel
@@ -108,17 +118,20 @@ class Chip:
             # Could possibly put the instrument part into a different function, not sure if needed.
             self.write(channel, Cell.INSTRUMENT, f"{instrument:02X}", ctx)
 
+    def applyDetune(self, channel: int, detune: int, ctx: ContextManager):
+        # TODO: Detune is currently discarded cuz the math isn't figured out yet...
+        #  it doesn't handle original chip deviation from standard tuning
+        if detune != 0x80: # when detune is implemented, remove this guard cuz otherwise it won't return to neutral
+            ctx.debug.write(f"Warning: discarded {self.variantName} detune E5{
+                detune:02X} on channel {channel} because detune isn't implemented!\n")
+
+            # self.write(channel, "effect", f"E5{detune:02X}", ctx)
+
     def writeNoteFromHz(self, channel: int, hz: float, ctx: ContextManager, instrument=-1):
         noteName, detune = hzToNoteName(hz)
         # Writes note plus instrument. Maybe change this logic later...
         self.writeNote(channel, noteName, ctx, instrument)
-
-        # TODO: Detune is currently discarded cuz the math isn't correct yet...
-        #  it doesn't handle original chip deviation from standard tuning
-        if detune != 80:
-            ctx.debug.write(f"Warning, discarded detune E5{
-                            detune:02X} because detune isn't implemented\n")
-        # self.write(channel, "effect", f"E5{detune:02X}", ctx)
+        self.applyDetune(channel, detune, ctx)
 
     def writeNoteOff(self, channel: int, ctx: ContextManager):
         prev_collisions = ctx.collisions[Cell.NOTE]
@@ -128,9 +141,12 @@ class Chip:
         if ctx.collisions[Cell.NOTE] != prev_collisions:
             ctx.collisions[Cell.NOTE] -= 1
 
-    def writeVolume(self, channel: int, volume: int, ctx: ContextManager):
+    def writeVolume(self, channel: int, volume: int, ctx: ContextManager, force: bool = False):
         # TODO: It would be really cool if this and the effect writer could see when another
         #  write would be redundant by seeing which effects persist between notes
+        if not force and volume == self.lastVolume[channel]:
+            return
+        self.lastVolume[channel] = volume
         if volume < 0:
             raise SystemExit(f"{self.variantName} ch{channel}: volume {
                              volume:#x} out of range!")

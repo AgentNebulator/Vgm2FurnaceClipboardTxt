@@ -46,13 +46,9 @@ class Channel:
         self.legatoOn = False  # what we last told Furnace
         self.keyedOnThisRow = False  # whether this row's note is a real attack
 
-        self.lastVolume = None
-
 class HuC6280(Chip):
     NAME = "HuC6280"
     # wave, noise mode, lfo setup, lfo speed, LEGACY sample mode
-
-    FURNACE_DEFAULT_EFFECTS = ["08FF", "1100"] # center panning full volume, noise mode off
 
     VOLUME_ZERO_IS_NOTE_OFF = False # bit 7 of 0x04 is the real key-off
     WAVETABLE_OUTPUT = True
@@ -69,7 +65,8 @@ class HuC6280(Chip):
         self.wavetables: dict[tuple[int, ...], int] = {}
         self.myChannels: list[Channel] = [Channel(i) for i in range(self.CHANNELS)]
 
-        self.PERSISTENT_EFFECTS = Chip.BASE_PERSISTENT_EFFECTS | {"10", "11", "12", "13", "17", "EA"}
+        self.CHIP_PERSISTENT_EFFECTS = {"10", "11", "12", "13", "17", "EA"}
+        self.CHIP_FURNACE_DEFAULT_EFFECTS = ["08FF", "1100"]  # center panning full volume, noise mode off
 
         self.was_global_balance_set = False
 
@@ -115,7 +112,7 @@ class HuC6280(Chip):
                     # DDA rewind, bit going from 1 to 0
                 if bit(~selectedChannel.control, 7) and bit(data, 7):
                     # this is key on, bit going from 0 to 1
-                    selectedChannel.lastVolume = None # visually nice to emit volume again
+                    self.lastVolume[selectedChannel.ORDER] = None # re-emit on attack
                     selectedChannel.keyedOnThisRow = True
                     selectedChannel.tick = selectedChannel.frequency
                     selectedChannel.lastNote = None
@@ -173,14 +170,14 @@ class HuC6280(Chip):
             case _:
                 self.reportUnknownRegister(register, data, ctx)
 
-    def getNoteName(self, channel: Channel) -> str | None:
+    def getNoteName(self, channel: Channel) -> (str | None, int | None):
         # note that this channel would produce or None if none
         if channel.ORDER >= 4 and bit(channel.noiseControl, 7):
-            return NOTE_NAMES[noiseNoteIndex(channel.noiseControl)]
+            return (NOTE_NAMES[noiseNoteIndex(channel.noiseControl)], None)
         hz = hucHz(channel.frequency, self.CLOCK_SPEED)
         if hz <= 0:
-            return None
-        return hzToNoteName(hz)[0]
+            return (None, None)
+        return hzToNoteName(hz)
 
     def writeLevels(self, channel: Channel, ctx: ContextManager):
         # Volume and stereo balance go together, see MAME source
@@ -196,10 +193,7 @@ class HuC6280(Chip):
         else:
             panning = channel.balance
 
-        if volume != channel.lastVolume:
-            channel.lastVolume = volume
-            self.writeVolume(channel.ORDER, volume, ctx)
-
+        self.writeVolume(channel.ORDER, volume, ctx)
         self.writeEffect(channel.ORDER, 0x08, panning, ctx)
 
     def waveIndexFor(self, channel: Channel) -> int:
@@ -212,7 +206,10 @@ class HuC6280(Chip):
     def flushRow(self, ctx: ContextManager):
         for channel in self.myChannels:
             if channel.pendingNote:
-                noteName = self.getNoteName(channel)
+                noteName, detune = self.getNoteName(channel)
+
+                if detune is not None:
+                    self.applyDetune(channel.ORDER, detune, ctx)
 
                 if noteName is not None and noteName != channel.lastNote:
                     assert noteName is not None
@@ -227,7 +224,7 @@ class HuC6280(Chip):
             channel.keyedOnThisRow = False
 
     def finishUp(self, ctx: ContextManager):
-        waves = [Wavetable(list(samples), 31, f"{self.NAME} wave {index:02}")
+        waves = [Wavetable(list(samples), 31, f"{self.variantName} wave {index:02}")
                  for samples, index in self.wavetables.items()]
         if waves:
             self.write_wavetable_files(waves, ctx)

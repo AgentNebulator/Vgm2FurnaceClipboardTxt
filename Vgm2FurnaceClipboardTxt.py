@@ -79,17 +79,12 @@ def main():
     while True:
         #  TODO: ext 3ch mode should now be viable on YM2203.
 
-        context.debug.write("---\n")
-
         commandBytes: bytes = context.input.read(1)
 
         if commandBytes == b"":  # If the file ended, we're done.
             break
 
         command: int = int.from_bytes(commandBytes, "little")
-
-        # PyCharm is yelling at me that "Unresolved attribute reference 'write' for class 'bool'" idk why lol
-        # context.debug.write(f"Processing command {hex(command)}.\n")
 
         # operand number exceptions
         if command == 0x66:

@@ -3,7 +3,7 @@ from __future__ import annotations
 import enum
 from typing import TYPE_CHECKING
 from chips.base import Chip, bit
-from furnacehelper import NOTE_NAMES
+from furnacehelper import NOTE_NAMES, hzToNoteName
 from math import log2
 
 if TYPE_CHECKING:
@@ -68,7 +68,6 @@ def getShapeRegister(channel: int) -> int:
 
 class AY8910(Chip):
     NAME = "AY8910" # aka AY-3-8910, AY-3-8912, etc.
-    FURNACE_DEFAULT_EFFECTS = {"1200", "2000", "2100", "2200", "2300", "2400"}
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 3, dualChip)
@@ -82,10 +81,11 @@ class AY8910(Chip):
 
         self.touched: set[int] = set()
 
-        self.PERSISTENT_EFFECTS = Chip.BASE_PERSISTENT_EFFECTS | {"12", "20", "21", "22", "23", "24"}
-
         self.lastNote: list[str | None] = [None] * self.CHANNELS
         self.lastShape: list[int | None] = [None] * self.CHANNELS
+
+        self.CHIP_PERSISTENT_EFFECTS = {"12", "20", "21", "22", "23", "24"}
+        self.CHIP_FURNACE_DEFAULT_EFFECTS = ["1200", "2000", "2100", "2200", "2300", "2400"]
 
     def hasInternalDivider(self) -> bool:
         return bool(self.m_feature & CONFIG_T.PSG_HAS_INTERNAL_DIVIDER)
@@ -105,12 +105,9 @@ class AY8910(Chip):
         divided = self.hasInternalDivider() or (self.hasClockSelectPin() and self.clkSel)
         return 16 if divided else 8
 
-    def freqToNote(self, period: int) -> int:
-        if period < 1:
-            period = 1
-        base = self.CLOCK_SPEED / (self.chipDivider() * period)
-        note = round(57 + 12 * log2(base / 27.5))
-        return max(0, min(note - 60, len(NOTE_NAMES) - 1))
+    def freqToNote(self, period: int) -> tuple[str, int]:
+        base = self.CLOCK_SPEED / (self.chipDivider() * max(1, period))
+        return hzToNoteName(base)
 
     def is_expanded_mode(self) -> bool:
         return bool(self.m_feature & CONFIG_T.PSG_HAS_EXPANDED_MODE) and (self.m_mode & 0xe) == 0xa
@@ -216,8 +213,11 @@ class AY8910(Chip):
             # note on and off
             audible = (mode & 3) and (volume or envOn) # mode includes either tone or noise
             if audible:
-                index = self.freqToNote(self.get_period(ch))
-                noteName = NOTE_NAMES[index]
+                noteName, detune = self.freqToNote(self.get_period(ch))
+                if not (mode & 1):  # tone off: the "note" is noise, pitch is meaningless
+                    detune = None
+                if detune is not None:
+                    self.applyDetune(ch, detune, ctx)
                 if noteName != self.lastNote[ch]:
                     self.lastNote[ch] = noteName
                     self.writeNote(ch, noteName, ctx)
