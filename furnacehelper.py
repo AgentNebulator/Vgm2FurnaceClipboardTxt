@@ -1,4 +1,5 @@
 import math
+import re
 from enum import StrEnum, auto
 
 # Documentation: https://github.com/tildearrow/furnace/blob/640c70db8f2b64b90b630b142c2ecc52aaa9f8ea/papers/clipboard-format.md?plain=1#L4
@@ -23,13 +24,13 @@ NOTE_NAMES = [
 ]
 
 BLANK_NOTE = "..."
+BLANK_INSTRUMENT = ".."
+BLANK_VOLUME = ".."
+BLANK_EFFECT = "...."
 
 
 def isBlank(string: str) -> bool:
-    for c in string:
-        if c != '.':
-            return False
-    return True
+    return all([c == '.' for c in string])
 
 
 class Cell(StrEnum):
@@ -45,98 +46,160 @@ def formatEffect(effectName: int, effectParameter: int):
     return f"{effectName:02X}{effectParameter:02X}"
 
 
-def blankChannel() -> dict[Cell, str | None | list[str]]:
-    return {
-        Cell.NOTE: None,
-        Cell.INSTRUMENT: None,
-        Cell.VOLUME: None,
-        Cell.EFFECT: [],
-    }
+class FurnaceEffect():
+    def __init__(self, string: str, isInstrumentParam: bool = False):
+        assert len(string) == 4
+        assert re.fullmatch("[0-9A-F]{4}", string)
+
+        self.string = string
+        # this currently does nothing but I think it'll be useful
+        # for chips which write instrument files
+        self.isInstrumentParam: bool = isInstrumentParam
+
+    def __eq__(self, other) -> bool:
+        return self.string == other.string
+
+    def type(self) -> str:
+        return self.string[0:2]
+
+    def value(self) -> str:
+        return self.string[2:4]
+
+    def channelInRange(self, ch: int) -> bool:
+        return ch in self.validChannels
+
+
+class FurnaceChannel():
+    def __init__(self):
+        self.note: str | None = None
+        self.instrument: str | None = None
+        self.volume: str | None = None
+        self.effects: list[FurnaceEffect] | None = []
+
+    def get(self, cell: Cell) -> list[FurnaceEffect] | str | None:
+        match cell:
+            case Cell.NOTE:
+                return self.note
+            case Cell.INSTRUMENT:
+                return self.instrument
+            case Cell.VOLUME:
+                return self.volume
+            case Cell.EFFECT:
+                return self.effects
+
+    def set(self, cell: Cell, new: str | None):
+        match cell:
+            case Cell.NOTE:
+                assert len(new) == 3
+                self.note = new
+            case Cell.INSTRUMENT:
+                assert len(new) == 2
+                self.instrument = new
+            case Cell.VOLUME:
+                assert len(new) == 2
+                self.volume = new
+            case Cell.EFFECT:
+                raise SystemExit(
+                    "Attempted to overwrite list of effects. Use addEffect."
+                )
+
+    def __getitem__(self, key: Cell) -> list[str] | str | None:
+        return self.get(key)
+
+    def __setitem__(self, key, new):
+        self.set(key, new)
+
+    def isBlank(self) -> bool:
+        return (
+            self.note is None
+            and self.instrument is None
+            and self.volume is None
+            and len(self.effects) == 0
+        )
 
 
 class FurnaceLine():
     def __init__(self, channels: int):
         assert channels > 0
-        self.channels = [blankChannel() for _ in range(channels)]
+        self.channels: list[FurnaceChannel] = [
+            FurnaceChannel() for _ in range(channels)]
 
     def __getitem__(self, key) -> dict[Cell, None]:
         return self.channels[key]
+
+    def __setitem__(self, key, new):
+        self.channels[key] = new
 
     def get(self, ch: int, cell: Cell) -> str | None:
         # Don't use this for effects
         return self[ch][cell]
 
-    def getEffects(self, ch: int) -> list[str]:
+    def getEffectStrings(self, ch: int) -> list[str]:
         effectsChannel = self.channels[ch][Cell.EFFECT]
         assert isinstance(effectsChannel, list)
-        return effectsChannel
+        return [e.string for e in effectsChannel]
 
     def set(self, ch: int, cell: Cell, newCellValue: str):
         """Please use this method instead of setting properties directly."""
-        match cell:
-            case Cell.NOTE:
-                assert len(newCellValue) == 3
-            case Cell.INSTRUMENT:
-                assert len(newCellValue) == 2
-            case Cell.VOLUME:
-                assert len(newCellValue) == 2
-            case Cell.EFFECT:
-                self.addEffect(ch, newCellValue)
-                return
+        if cell == Cell.EFFECT:
+            raise SystemExit(
+                "Attempted to set effect. Use addEffect."
+            )
 
         self[ch][cell] = newCellValue
 
-    def effectTypeExistsInRow(self, ch: int, effect: str) -> int:
-        effectsChannel = self.getEffects(ch)
+    def effectTypeExistsInRow(self, ch: int, effect: FurnaceEffect) -> int:
+        effectsChannel = self[ch][Cell.EFFECT]
+        effectType = effect.type()
         for slot, existing in enumerate(effectsChannel):
-            if existing[0:2] == effect[0:2]:
+            if effectType == existing.type():
                 return slot
         return -1
 
     def removeEffectSlot(self, ch: int, slot: int):
         # Find an effect and remove it.
-        effectsChannel = self.getEffects(ch)
+        effectsChannel = self.getEffectStrings(ch)
         effectsChannel.pop(slot)
 
-    def addEffect(self, ch: int, newEffectValue: str) -> bool:
+    def addEffect(self, ch: int, newEffect: FurnaceEffect) -> bool:
         # Effects can accumulate so column count gets decided at runtime.
-        assert len(newEffectValue) == 4
-        effectsChannel = self.getEffects(ch)
+        effectsChannel = self[ch][Cell.EFFECT]
 
-        slot = self.effectTypeExistsInRow(ch, newEffectValue)
-        if newEffectValue in effectsChannel:
+        slot = self.effectTypeExistsInRow(ch, newEffect)
+        if any([existingEffect == newEffect for existingEffect in effectsChannel]):
             return False
-        elif slot > -1:
-            effectsChannel[slot] = newEffectValue
+        elif slot > -1:  # overwrite effect of the same type
+            effectsChannel[slot] = newEffect
             return True
         else:
-            effectsChannel.append(newEffectValue)
+            effectsChannel.append(newEffect)
             # Technically this could break stuff if the effects count goes over 8
             # But this shouldn't happen for actual VGM files... I think.
             return True
 
-    def get_string(self, effectColumns: list[int]) -> str:
+    def getString(self, effectColumns: list[int]) -> str:
         # passes in effectColumns from context cuz the line doesn't know how many there are by itself
         output = ""
         for ch, channel in enumerate(self.channels):
             note = channel[Cell.NOTE] or BLANK_NOTE
-            inst = channel[Cell.INSTRUMENT] or ".."
-            vol = channel[Cell.VOLUME] or ".."
+            inst = channel[Cell.INSTRUMENT] or BLANK_INSTRUMENT
+            vol = channel[Cell.VOLUME] or BLANK_VOLUME
 
-            effects = self.getEffects(ch)
-            padded = effects + ["...."] * (effectColumns[ch] - len(effects))
+            effects = self.getEffectStrings(ch)
+            padded = effects + [BLANK_EFFECT] * \
+                (effectColumns[ch] - len(effects))
             output += f"{note}{inst}{vol}{''.join(padded)}|"
 
         return output
 
-    def debug_string(self) -> str:
-        return self.get_string(self.effectCounts())
+    def debugString(self) -> str:
+        return self.getString(self.effectCounts())
 
-    def is_unchanged(self) -> bool:
-        return all(channel == blankChannel() for channel in self.channels)
+    def isUnchanged(self) -> bool:
+        return all(channel.isBlank() for channel in self.channels)
 
     def effectCounts(self) -> list[int]:
-        return [len(self.getEffects(i)) for i in range(len(self.channels))]
+        return [len(self[i][Cell.EFFECT]) for i in range(len(self.channels))]
 
 
 def hzToNoteName(hz) -> tuple[str, int]:
@@ -147,7 +210,8 @@ def hzToNoteName(hz) -> tuple[str, int]:
         rawNoteValue: int = round(exactSemitones)
         rawDetune: float = exactSemitones - rawNoteValue  # -0.5 .. +0.5 semitones
         furnaceDetune: int = min(0xFF, round(0x80 + 0x7F * rawDetune))
-        noteIndex = rawNoteValue + 46 # Furnace uses a weird way of storing octaves, this should be correct
+        # Furnace uses a weird way of storing octaves, this should be correct
+        noteIndex = rawNoteValue + 46
         noteIndex = max(noteIndex, 1)
         noteIndex = min(noteIndex, len(NOTE_NAMES))
         return NOTE_NAMES[noteIndex - 1], furnaceDetune

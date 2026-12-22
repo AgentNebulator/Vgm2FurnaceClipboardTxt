@@ -10,6 +10,12 @@ if TYPE_CHECKING:
 # This clutters up the debug like crazy, disabling it
 SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG = False
 
+
+def bit(data: int, bitIndex: int) -> int:
+    # Helper method based off a similar one from MAME
+    return (data >> bitIndex) & 1
+
+
 class Instrument:
     def get_instrument_data(self, ctx: ContextManager) -> bytearray:
         raise NotImplementedError(
@@ -40,12 +46,6 @@ class Wavetable:
         data += body
         return data
 
-# Helper method based off a similar one from MAME
-
-
-def bit(data: int, bitIndex: int) -> int:
-    return (data >> bitIndex) & 1
-
 
 class Chip:
     """Common interface for all the chip handlers."""
@@ -53,7 +53,7 @@ class Chip:
     Cell = Cell
 
     NAME: str  # name of the chip
-    INSTRUMENT_OUTPUT: bool = False       # whether the chip makes .fui files
+    INSTRUMENT_OUTPUT: bool = False    # whether the chip makes .fui files
 
     WAVETABLE_OUTPUT: bool = False     # whether the chip makes .fui files
     WRITTEN_WAVETABLES: bool = False   # whether the chip has already made .fuw files
@@ -157,19 +157,19 @@ class Chip:
         value = formatEffect(effectName, effectParameter)
 
         for ch in channelRange:
-            for existingEffect in ctx.currentLine.getEffects(ch):
+            for existingEffect in ctx.currentLine.getEffectStrings(ch):
                 if existingEffect[:2] == value[:2]:
                     # equivalent effect placed somewhere in the range this row
                     # so can just update it in-place
                     self.writeEffect(ch, effectName, effectParameter, ctx)
-                    return False # just wrote over an existing effect
+                    return True # just wrote over an existing effect so no new space taken
 
         target = min(channelRange,
-                     key=lambda c: len(ctx.currentLine.getEffects(c)))
+                     key=lambda c: len(ctx.currentLine.getEffectStrings(c)))
         ctx.debug.write(f"Placing {value} on channel {
                         target} of {channelRange}\n")
         self.writeEffect(target, effectName, effectParameter, ctx)
-        return True # new value placed
+        return False # new value placed
 
     def write_instrument_file(self, inst: int, instrument: Instrument, ctx: ContextManager):
         ctx.debug.write(f"-=- Instrument {inst} -=-\n\n")
@@ -178,7 +178,7 @@ class Chip:
             ctx.instrument_dir}/{ctx.song_name} - {self.variantName}_{inst:02}.fui"
         data = instrument.get_instrument_data(ctx)
 
-        # overwrite previous instruments
+        # overwrite previous files
         if os.path.exists(filepath):
             os.remove(filepath)
 
@@ -203,12 +203,12 @@ class Chip:
             ctx.debug.write(f"Wavetable: {i}\n")
             data = inst.get_wavetable_data()
 
-            # overwrite previous instruments
+            # overwrite previous files
             if os.path.exists(filepath):
                 os.remove(filepath)
 
-            with open(filepath, 'wb') as ifile:
-                ifile.write(data)
+            with open(filepath, 'wb') as wfile:
+                wfile.write(data)
 
         ctx.debug.write("-=- End Wavetable Info -=-\n")
 

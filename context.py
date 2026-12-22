@@ -3,7 +3,7 @@ import os
 from chips import CHIP_CLASSES
 from chips.base import Chip
 from vgmtables import VGM_TO_FURNACE, CHIP_CLOCKS
-from furnacehelper import CLIPBOARD_STRING, patternHeader, FurnaceLine, Cell, isBlank, PATTERN_SIZE
+from furnacehelper import CLIPBOARD_STRING, patternHeader, FurnaceEffect, FurnaceLine, Cell, isBlank, PATTERN_SIZE
 
 try:
     import gzip
@@ -90,7 +90,8 @@ class ContextManager():
                     f"Support is preliminary, so there might be bugs."
                 )
             if chip.INSTRUMENT_OUTPUT or chip.WAVETABLE_OUTPUT:
-                print("Instruments or wavetables need to be generated. Load them into your Furnace file when you make the rip.")
+                print(
+                    "Instruments or wavetables need to be generated. Load them into your Furnace file when you make the rip.")
                 if not os.path.exists(instDir):
                     os.mkdir(instDir)
 
@@ -124,7 +125,7 @@ class ContextManager():
                 self.lastEffect[(column, default[0:2])] = default
 
     def writeCell(self, channel: tuple[str, int], cell: Cell, value: str):
-        # Add value (pitch or volume) to the current row at position "index"
+        # Add value to the current row at a given position
         index = self.channelColumn[channel]
 
         if cell is Cell.EFFECT:
@@ -136,7 +137,9 @@ class ContextManager():
                                      value} on ch{index}\n")
                     return
                 self.lastEffect[key] = value
-            self.currentLine.addEffect(index, value)
+
+            effectClass = FurnaceEffect(value)
+            self.currentLine.addEffect(index, effectClass)
             return
 
         oldValue = self.currentLine.get(index, cell) or ""
@@ -146,7 +149,7 @@ class ContextManager():
             self.debug.write(f"WARNING: Overwrote {cell}: {
                 oldValue} with {value}!\n")
 
-        self.debug.write(self.currentLine.debug_string() + "\n")
+        self.debug.write(self.currentLine.debugString() + "\n")
 
         self.currentLine.set(index, cell, value)
 
@@ -174,7 +177,7 @@ class ContextManager():
         for rowIndex, line in enumerate(self.lines):
             if rowIndex % PATTERN_SIZE == 0:
                 self.writeNewPattern(rowIndex // PATTERN_SIZE)
-            self.output.write(line.get_string(effectColumns) + "\n")
+            self.output.write(line.getString(effectColumns) + "\n")
 
         return effectColumns
 
@@ -182,7 +185,7 @@ class ContextManager():
         for chip in self.chips.values():
             chip.flushRow(self)
 
-        if self.currentLine.is_unchanged():
+        if self.currentLine.isUnchanged():
             self.debug.write("Line written (unchanged).\n")
         else:
             self.debug.write("Line written.\n")
@@ -197,7 +200,7 @@ class ContextManager():
         """On the first row, an effect whose net value equals Furnace's
         post-reset state gives us nothing and just takes up column space."""
         for (column, _), default in self.defaultEffects.items():
-            effects = line.getEffects(column)
+            effects = line.getEffectStrings(column)
             if default in effects:
                 effects.remove(default)
                 self.debug.write(f"Stripped default {
