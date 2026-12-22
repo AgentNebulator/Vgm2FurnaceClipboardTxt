@@ -217,11 +217,15 @@ class Chip:
         if volume < 0:
             raise SystemExit(f"{self.variantName} ch{channel}: volume {
                              volume:#x} out of range!")
-        elif self.VOLUME_ZERO_IS_NOTE_OFF and volume == 0:
-            # extra check to ensure off doesn't overwrite an actual note
-            currentNote = ctx.currentLine[channel].note
-            if currentNote is None or isBlank(currentNote):
-                self.writeNoteOff(channel, ctx)
+        # Commented out because it breaks things:
+        # sometimes a VGM will set a note, set volume to 0, and then
+        # bring the volume back up, expecting the note to continue
+
+        # elif self.VOLUME_ZERO_IS_NOTE_OFF and volume == 0:
+        #     # extra check to ensure off doesn't overwrite an actual note
+        #     currentNote = ctx.currentLine[channel].note
+        #     if currentNote is None or isBlank(currentNote):
+        #         self.writeNoteOff(channel, ctx)
 
         self.write(channel, Cell.VOLUME, f"{volume:02X}", ctx)
 
