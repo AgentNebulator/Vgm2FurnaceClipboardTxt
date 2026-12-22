@@ -58,36 +58,13 @@ AY_FEATURES = {
 }
 
 AY_VARIANTS = {
-        0x00: "AY-3-8910", 0x01: "AY-3-8912", 0x02: "AY-3-8913", 0x03: "AY8930",
-        0x10: "YM2149",    0x11: "YM3439",    0x12: "YMZ284",    0x13: "YMZ294",
-    }
+    0x00: "AY-3-8910", 0x01: "AY-3-8912", 0x02: "AY-3-8913", 0x03: "AY8930",
+    0x10: "YM2149",    0x11: "YM3439",    0x12: "YMZ284",    0x13: "YMZ294",
+}
 
-    # structs
-class tone_t:
-    def __init__(self):
-        self.volume      = 0
-        self.duty        = 0
-        self.fine        = 0
-        self.coarse      = 0
-
-    def set_fine(self, fine):
-        self.fine = fine
-
-    def set_coarse(self, coarse):
-        self.coarse = coarse
-
-    def set_period(self, fine, coarse):
-        self.fine = fine
-        self.coarse = coarse
-
-    def get_period(self) -> int:
-        return self.fine | (self.coarse << 8)
-
-    def set_volume(self, val):
-        self.volume = val
-
-    def set_duty(self, val):
-        self.duty = val
+def getShapeRegister(channel: int) -> int:
+    # In expanded mode only. In non-expanded mode there's only one shape anyway.
+    return (ayReg.AY_EASHAPE, ayReg.AY_EBSHAPE, ayReg.AY_ECSHAPE)[channel]
 
 class AY8910(Chip):
     NAME = "AY8910" # aka AY-3-8910, AY-3-8912, etc.
@@ -96,7 +73,6 @@ class AY8910(Chip):
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, 3, dualChip)
 
-        self.m_tone: list[tone_t] = [tone_t() for _ in range(self.CHANNELS)]
         self.m_regs = [0] * 32
         self.m_mode = 0
         self.m_feature = 0 # default
@@ -109,18 +85,22 @@ class AY8910(Chip):
         self.lastNote: list[str | None] = [None] * self.CHANNELS
         self.lastShape: list[int | None] = [None] * self.CHANNELS
 
+    def hasInternalDivider(self) -> bool:
+        return bool(self.m_feature & CONFIG_T.PSG_HAS_INTERNAL_DIVIDER)
+
+    def hasClockSelectPin(self) -> bool:
+        return bool(self.m_feature & CONFIG_T.PSG_PIN26_IS_CLKSEL)
 
     def configureFromHeader(self, headers: bytes):
         if len(headers) <= 0x79:
-            return  # in pre-1.51 VGM spec fields are absent
+            return  # in pre-1.51 VGM spec the fields we want to look at are absent
         chipType = headers[0x78]
         self.m_feature = AY_FEATURES.get(chipType, 0)
         self.clkSel = bool(headers[0x79] & 0x10)  # YM2149 pin 26
         self.variantName = AY_VARIANTS.get(chipType, self.NAME)
 
     def chipDivider(self) -> int:
-        divided = (self.m_feature & CONFIG_T.PSG_HAS_INTERNAL_DIVIDER) or \
-                  ((self.m_feature & CONFIG_T.PSG_PIN26_IS_CLKSEL) and self.clkSel)
+        divided = self.hasInternalDivider() or (self.hasClockSelectPin() and self.clkSel)
         return 16 if divided else 8
 
     def freqToNote(self, period: int) -> int:
@@ -134,6 +114,7 @@ class AY8910(Chip):
         return bool(self.m_feature & CONFIG_T.PSG_HAS_EXPANDED_MODE) and (self.m_mode & 0xe) == 0xa
 
     def envBit(self):
+
         return 5 if self.is_expanded_mode() else 4
 
     def mode(self, ch) -> int:
@@ -153,84 +134,38 @@ class AY8910(Chip):
         self.dualSanityCheck(register, dual)
         self.ay8910_write_reg(register, data, ctx)
 
+    def get_period(self, channel: int):
+        fine = self.m_regs[ayReg.AY_AFINE + channel * 2]
+        coarse = self.m_regs[ayReg.AY_AFINE + channel * 2 + 1] & (
+            0xff if self.is_expanded_mode() else 0x0f)
+        return fine | (coarse << 8)
+
+    def get_duty(self, channel: int):
+        if not self.is_expanded_mode():
+            return 0x4  # hardwired 50% on plain AY-3-8910
+        duty = self.m_regs[ayReg.AY_ADUTY + channel]
+        return 0x8 if (duty & 0x8) else (duty & 0xf)
+
     def ay8910_write_reg(self, r, v, ctx):
-        self.touched.add(r)
-        changed =  (self.m_regs[r] != v)
+        self.touched.add(r) # make a note that we touched the variable
         self.m_regs[r] = v # write it to regs
-        match r:
-            case ayReg.AY_AFINE | ayReg.AY_ACOARSE:
-                coarse = self.m_regs[ayReg.AY_ACOARSE] & (0xff if self.is_expanded_mode() else 0xf)
-                self.m_tone[0].set_period(self.m_regs[ayReg.AY_AFINE], coarse)
-                
-            case ayReg.AY_BFINE | ayReg.AY_BCOARSE:
-                coarse = self.m_regs[ayReg.AY_BCOARSE] & (0xff if self.is_expanded_mode() else 0xf)
-                self.m_tone[1].set_period(self.m_regs[ayReg.AY_BFINE], coarse)
-                
-            case ayReg.AY_CFINE | ayReg.AY_CCOARSE:
-                coarse = self.m_regs[ayReg.AY_CCOARSE] & (0xff if self.is_expanded_mode() else 0xf)
-                self.m_tone[2].set_period(self.m_regs[ayReg.AY_CFINE], coarse)
-                
-            case ayReg.AY_NOISEPER:
-                pass
-                
-            case ayReg.AY_AVOL:
-                self.m_tone[0].set_volume(self.m_regs[ayReg.AY_AVOL])
-                
-            case ayReg.AY_BVOL:
-                self.m_tone[1].set_volume(self.m_regs[ayReg.AY_BVOL])
-                
-            case ayReg.AY_CVOL:
-                self.m_tone[2].set_volume(self.m_regs[ayReg.AY_CVOL])
-                
-            case ayReg.AY_EAFINE:
-                self.m_envelope[0].set_fine(self.m_regs[ayReg.AY_EAFINE])
 
-            case ayReg.AY_EACOARSE:
-                self.m_envelope[0].set_coarse(self.m_regs[ayReg.AY_EACOARSE])
-                
-            case ayReg.AY_ENABLE:
-                pass # Not used outside games
-                
-            case ayReg.AY_EASHAPE:
-                # this also sets mode
-                if self.m_feature & CONFIG_T.PSG_HAS_EXPANDED_MODE:
-                    oldMode = self.m_mode
-                    self.m_mode = (v >> 4) & 0xf
-                    # entering or leaving expanded mode wipes the register file
-                    if ((oldMode & 0xe) == 0xa) != ((self.m_mode & 0xe) == 0xa):
-                        for i in range(ayReg.AY_EASHAPE):
-                            self.ay8910_write_reg(i, 0, ctx)
-                            self.ay8910_write_reg(i + 0x10, 0, ctx)
-                # the shape nibble itself gets handled by flushRow so imout
+        if r == ayReg.AY_EASHAPE:
+            # this also sets mode
+            if self.m_feature & CONFIG_T.PSG_HAS_EXPANDED_MODE:
+                oldMode = self.m_mode
+                self.m_mode = (v >> 4) & 0xf
+                # entering or leaving expanded mode wipes the register file
+                if ((oldMode & 0xe) == 0xa) != ((self.m_mode & 0xe) == 0xa):
+                    for i in range(ayReg.AY_EASHAPE):
+                        self.ay8910_write_reg(i, 0, ctx)
+                        self.ay8910_write_reg(i + 0x10, 0, ctx)
+            # the shape nibble itself gets handled by flushRow so that's all
 
-            case ayReg.AY_PORTA | ayReg.AY_PORTB:
-                pass
+        elif r not in ayReg:
+            self.m_regs[r] = 0 # reserved, set as 0
 
-            case ayReg.AY_EBFINE | ayReg.AY_EBCOARSE | ayReg.AY_ECFINE | ayReg.AY_ECCOARSE:
-                pass
-
-            case ayReg.AY_EBSHAPE | ayReg.AY_ECSHAPE:
-                pass
-
-            case ayReg.AY_ADUTY:
-                self.m_tone[0].set_duty(self.m_regs[ayReg.AY_ADUTY])
-                
-            case ayReg.AY_BDUTY:
-                self.m_tone[1].set_duty(self.m_regs[ayReg.AY_BDUTY])
-                
-            case ayReg.AY_CDUTY:
-                self.m_tone[2].set_duty(self.m_regs[ayReg.AY_CDUTY])
-                
-            case ayReg.AY_NOISEAND:
-                if changed:
-                    self.place_effect(range(self.CHANNELS),0x27, v, ctx)
-
-            case ayReg.AY_NOISEOR:
-                if changed:
-                    self.place_effect(range(self.CHANNELS),0x28, v, ctx)
-                
-            case _:
-                self.m_regs[r] = 0 # reserved, set as 0
+        # for all the others we don't need to do anything other than putting in the reg
 
     def flushRow(self, ctx: ContextManager):
         # all the writing is done here
@@ -242,7 +177,7 @@ class AY8910(Chip):
             noisePeriod = self.m_regs[ayReg.AY_NOISEPER] & 0xff
             self.writeEffect(0, 0x21, noisePeriod, ctx)
         else:           # all other variants
-            # furnace is 31 - register noisefreq
+            # furnace and LL-tracker make it so you gotta do 31 - register noisefreq
             noisePeriod = self.m_regs[ayReg.AY_NOISEPER] & 0x1f
             self.writeEffect(0, 0x21, 31 - noisePeriod, ctx)
         self.writeEffect(0, 0x23, self.m_regs[ayReg.AY_EAFINE], ctx)
@@ -253,7 +188,6 @@ class AY8910(Chip):
             self.writeEffect(0, 0x28, self.m_regs[ayReg.AY_NOISEOR], ctx)
 
         for ch in range(self.CHANNELS):
-            tone = self.m_tone[ch]
             mode = self.mode(ch)
             envOn = bool(mode & 4)
             volume = self.m_regs[ayReg.AY_AVOL + ch] & volMask
@@ -263,15 +197,16 @@ class AY8910(Chip):
 
             if expanded:
                 # write duty cycle
-                duty = tone.duty
+                duty = self.get_duty(ch)
                 self.writeEffect(ch, 0x12, 0x8 if (duty & 0x8) else (duty & 0xf), ctx)
 
             # 22xy: re-emit even on unchanged param cuz it retriggers note
             if expanded:
-                shapeReg = (ayReg.AY_EASHAPE, ayReg.AY_EBSHAPE, ayReg.AY_ECSHAPE)[ch]
+                shapeReg = getShapeRegister(ch)
             else:
                 shapeReg = ayReg.AY_EASHAPE
-            if shapeReg in self.touched or self.lastShape[ch] is None: # if changed or first shape
+            if shapeReg in self.touched or self.lastShape[ch] is None:
+                # if changed or first shape
                 shape = self.m_regs[shapeReg] & 0x0f
                 self.writeEffect(ch, 0x22, (shape << 4) | int(envOn), ctx)
                 self.lastShape[ch] = shape
@@ -279,13 +214,14 @@ class AY8910(Chip):
             # note on and off
             audible = (mode & 3) and (volume or envOn) # mode includes either tone or noise
             if audible:
-                index = self.freqToNote(tone.get_period())
+                index = self.freqToNote(self.get_period(ch))
                 noteName = NOTE_NAMES[index]
                 if noteName != self.lastNote[ch]:
                     self.lastNote[ch] = noteName
                     self.writeNote(ch, noteName, ctx)
                 self.writeVolume(ch, volume, ctx)
             elif self.lastNote[ch] is not None:
+                # note off
                 self.writeNoteOff(ch, ctx)
                 self.lastNote[ch] = None
         self.touched.clear()
