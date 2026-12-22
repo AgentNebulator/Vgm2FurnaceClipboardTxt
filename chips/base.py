@@ -1,7 +1,7 @@
 from __future__ import annotations
 import os
 from furnacehelper import hzToNoteName, Cell, formatEffect, DIV_ENGINE_VERSION
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Sequence
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
@@ -67,6 +67,7 @@ class Chip:
         self.DUAL: bool = dual_chip  # if it's a dual chip
         self.BASE_CHANNELS: int = base_channels  # channels of a single chip
         self.CHANNELS: int = self.BASE_CHANNELS * (self.DUAL+1)
+        self.variantName = self.NAME # chips with variants can override in configureFromHeader()
 
         # helper variables for writing panning to furnace without dupes
         # not used for chips without panning obviously
@@ -126,7 +127,7 @@ class Chip:
         # TODO: It would be really cool if this and the effect writer could see when another
         #  write would be redundant by seeing which effects persist between notes
         if volume < 0:
-            raise SystemExit(f"{self.NAME} ch{channel}: volume {
+            raise SystemExit(f"{self.variantName} ch{channel}: volume {
                              volume:#x} out of range!")
         elif self.VOLUME_ZERO_IS_NOTE_OFF and volume == 0:
             self.writeNoteOff(channel, ctx)
@@ -136,17 +137,17 @@ class Chip:
     def writeEffect(self, channel: int, effectName: int, effectParameter: int, ctx: ContextManager) -> bool:
         # Places an effect in a slot
         if effectName < 0:
-            raise SystemExit(f"{self.NAME} ch{channel}: effect ID {
+            raise SystemExit(f"{self.variantName} ch{channel}: effect ID {
                              effectName:#x} out of range")
         if effectParameter < 0:
-            raise SystemExit(f"{self.NAME} ch{channel}: effect parameter {
+            raise SystemExit(f"{self.variantName} ch{channel}: effect parameter {
                              effectParameter:#x} out of range")
 
         value = formatEffect(effectName, effectParameter)
         self.write(channel, Cell.EFFECT, value, ctx)
         return True
 
-    def place_effect(self, channelRange: list[int], effectName: int, effectParameter: int, ctx: ContextManager) -> bool:
+    def place_effect(self, channelRange: Sequence[int], effectName: int, effectParameter: int, ctx: ContextManager) -> bool:
         # Places an effect in any of a range of channels, opting for the least wide one
         value = formatEffect(effectName, effectParameter)
 
@@ -164,7 +165,7 @@ class Chip:
         ctx.debug.write(f"-=- Instrument {inst} -=-\n\n")
 
         filepath = f"{
-            ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{inst:02}.fui"
+            ctx.instrument_dir}/{ctx.song_name} - {self.variantName}_{inst:02}.fui"
         data = instrument.get_instrument_data(ctx)
 
         # overwrite previous instruments
@@ -206,14 +207,18 @@ class Chip:
     def dualSanityCheck(self, register: int, isDualCommand: bool):
         if isDualCommand and not self.DUAL:
             raise SystemExit(
-                f"Malformed!!! Not dual chip, but writing to register {
-                register:02X}."
+                f"Malformed!!! {self.variantName} is not a dual chip,"
+                f"but writing to register {register:02X}."
             )
 
     def debugPrintCommand(self, register: int, data: int, dual: bool, ctx: ContextManager):
         if SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG:
-            ctx.debug.write(f"{self.NAME} write: reg {register:#02x}, "
+            ctx.debug.write(f"{self.variantName} write: reg {register:#02x}, "
                         f"data {data:08b} (dual: {dual})\n")
 
     def reportUnknownRegister(self, register: int, data: int, ctx: ContextManager):
-        ctx.debug.write(f"unknown {self.NAME} register {register:02X} (data written was {data:02X})")
+        ctx.debug.write(f"unknown {self.variantName} register {register:02X} (data written was {data:02X})")
+
+    def configureFromHeader(self, headers: bytes):
+        #Chips needing header fields beyond the clock can override this.
+        pass
