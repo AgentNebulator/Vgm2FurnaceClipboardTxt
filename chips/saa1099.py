@@ -36,8 +36,8 @@ class SAA1099(Chip):
         self.amplitudes: list[tuple[int, int]] = [(0,0)] * self.CHANNELS    # "level" in MAME saa1099_channel. stereo
 
         # chip-wide variables
-        self.noiseParams: list[int] = [0] * 2 * (self.DUAL + 1)     # "m_noise_params" in MAME
-        self.envelopeBitmask: list[int] = [0] * 2 * (self.DUAL + 1) # envelope generator parameters as a bitmask
+        self.noiseParams: list[int] = [0] * 2 * (self.DUAL + 1)                 # "m_noise_params" in MAME
+        self.envelopeBitmask: list[int] = [0] * 2 * (self.DUAL + 1)             # envelope generator parameters as a bitmask
         self.allChannelsEnable: list[bool] = [False] * (self.DUAL + 1)          # "m_all_ch_enable" in MAME
         self.syncAllChannels: list[bool] = [False] * (self.DUAL + 1)            # "m_sync_state" in MAME
 
@@ -98,7 +98,6 @@ class SAA1099(Chip):
 
         dual: bool = bool(register & 0x80)
         register = (register & ~0x80)
-
 
         self.debugPrintCommand(register, data, dual, ctx)
         self.dualSanityCheck(register, dual)

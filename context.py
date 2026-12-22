@@ -80,13 +80,13 @@ class ContextManager():
             if 1_000_000 <= (rawClock & 0x3FFFFFFF) <= 100_000_000:
                 rawClocks[chipName] = rawClock
 
-        self.chips = loadChips(rawClocks)
+        self.chips = loadChips(rawClocks, self.headers)
         self.channelColumn, self.totalChannels = generateChannels(rawClocks)
 
         for chip in self.chips.values():
             if chip.DUAL:
                 print(
-                    f"It looks like {chip.NAME} is a dual-chip! "
+                    f"It looks like {chip.variantName} is a dual-chip! "
                     f"Support is preliminary, so there might be bugs."
                 )
             if chip.INSTRUMENT_OUTPUT or chip.WAVETABLE_OUTPUT:
@@ -209,7 +209,7 @@ class ContextManager():
         self.debug.close()
 
 
-def loadChips(rawClocks: dict[str, int]) -> dict[str, Chip]:
+def loadChips(rawClocks: dict[str, int], headers: bytes) -> dict[str, Chip]:
     chipData = {}
 
     untranscribed = []
@@ -222,7 +222,9 @@ def loadChips(rawClocks: dict[str, int]) -> dict[str, Chip]:
         if chipClass is None:
             untranscribed.append(name)  # detected, but we have no handler
             continue
-        chipData[name] = chipClass(clockSpeed, dualChip)
+        chip = chipClass(clockSpeed, dualChip)
+        chip.configureFromHeader(headers)
+        chipData[name] = chip
     if not chipData:
         raise SystemExit(
             "None of the chips in this file can be transcribed by this tool: "
