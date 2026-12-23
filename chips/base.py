@@ -335,3 +335,7 @@ class Chip:
             self.INSTRUMENT_NUMS[channel] = inst
             self.WRITTEN_INSTRUMENTS[channel] = True
         return self.INSTRUMENT_NUMS[channel]
+    
+    def parse_data_block(self, blockType: int, payload: bytes, ctx: ContextManager):
+        """Called for every VGM data block. Chips that use one override this."""
+        pass

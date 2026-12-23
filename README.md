@@ -17,10 +17,9 @@ Currently supports:
 - WonderSwan
 - SCC (K051649)
 - Mikey (Lynx)
+- ES5503 (Apple IIgs)
 
 We may incorporate a few more chips, with a focus on ones that don't have other good tools ...and excluding ones where it doesn't make sense to make rips in a tracker at all (looking at you, Genesis)!
-Current stretch goal:
-- Apple IIgs (stretch goal)
 
 Most notable inaccuracies:
 - Fine pitch events (pitch bends and other detuning) are totally discarded across the board. The discarded info is written to debug so you can hopefully figure it out by cross-referencing.
@@ -30,6 +29,8 @@ Most notable inaccuracies:
 - WonderSwan samples are a bit buggy
 
 See the Issues tab for a list of other known bugs.
+
+ES5503 (Apple IIgs) requires LTVA1's Furnace-B fork. You can find that here: https://github.com/LTVA1/furnace/releases/tag/nightly-build
 
 -------------------------------
 

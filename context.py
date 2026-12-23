@@ -248,8 +248,13 @@ def generateChannels(rawClocks: dict[str, int]) -> tuple[dict[tuple[str, int], i
 
         furnaceChipInfo = VGM_TO_FURNACE.get(chipName)
         if furnaceChipInfo is None:
-            print(f"{chipName} is not supported by Furnace! It will be skipped.")
-            continue  # Furnace has no equivalent; it gets no columns
+            if chipName == "ES5503":
+                print(f"{chipName} is not supported by Furnace, but it is supported by the fork Furnace-B. "
+                      f"See the README for a link to Furnace-B!")
+                furnaceChipInfo = ("ES5503", 0xd2, 32)
+            else:
+                print(f"{chipName} is not supported by Furnace! It will be skipped.")
+                continue  # Furnace has no equivalent; it gets no columns
 
         furnaceEnum, furnaceId, channelCount = furnaceChipInfo
         if rawClocks[chipName] & 0x40000000:  # bit 30 marks a dual chip
