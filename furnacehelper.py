@@ -41,9 +41,14 @@ class Cell(StrEnum):
     EFFECT = auto()
 
 
-def formatEffect(effectName: int, effectParameter: int):
+def formatEffect(effectName: int, effectParameter: int, wideParameter=False):
     # Both hex, capital letters
-    return f"{effectName:02X}{effectParameter:02X}"
+    if not wideParameter:
+        return f"{effectName:02X}{effectParameter:02X}"
+    else:
+        # some effects are like this, giving three characters to the param
+        # and only one to the name
+        return f"{effectName:01X}{effectParameter:03X}"
 
 
 class FurnaceEffect():
