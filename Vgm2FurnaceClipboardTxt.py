@@ -8,6 +8,7 @@ import os
 
 from vgmtables import COMMAND_TO_CHIP, vgmOperandCount
 from context import ContextManager
+from furnacehelper import getProjectHeaders
 
 
 def parseArguments():
@@ -30,6 +31,10 @@ def parseArguments():
 
 
 def main():
+    # TODO: REMEMBER TO REMOVE THIS!!!!!
+    getProjectHeaders()
+    return
+
     arguments = parseArguments()
 
     if arguments.samples_per_row is not None:
@@ -74,7 +79,8 @@ def main():
     context.output.write("------\n")
 
     samplePosition: int = 0
-    nextRowSample: int = SAMPLES_PER_ROW  # prevents the first row from getting skipped
+    # prevents the first row from getting skipped
+    nextRowSample: int = SAMPLES_PER_ROW
 
     while True:
         #  TODO: ext 3ch mode should now be viable on YM2203.
