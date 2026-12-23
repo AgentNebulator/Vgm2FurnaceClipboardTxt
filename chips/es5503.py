@@ -22,8 +22,6 @@ ES5503_DIVIDER = 894886.0 * 130.81 * 2 / 211.0   # = 1109573.8167
 
 WAVE_MASKS = (0x1ff00, 0x1fe00, 0x1fc00, 0x1f800, 0x1f000, 0x1e000, 0x1c000, 0x18000)
 
-
-
 class ES5503(Chip):
     NAME = "ES5503" # Apple IIgs
     WAVETABLE_OUTPUT = True
@@ -38,6 +36,8 @@ class ES5503(Chip):
         self.waveRam = bytearray(0x20000)   # 128K: the pointer is 17 bits incl. the bank
 
         self.lastNote: list[str | None] = [None] * self.CHANNELS
+
+        self.CHIP_PERSISTENT_EFFECTS = {"11", "12", "13", "14", "15"}
 
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
@@ -119,6 +119,12 @@ class ES5503(Chip):
 
             self.writeVolume(ch, osc.vol, ctx)
 
+            self.writeEffect(0, 0x11, self.m_oscsenabled, ctx)
+            self.writeEffect(ch, 0x12, (osc.control >> 4) & 7, ctx)
+            self.writeEffect(ch, 0x15, (osc.control >> 1) & 3, ctx)
+            self.writeEffect(ch, 0x13, osc.wavetblsize, ctx)
+            self.writeEffect(ch, 0x14, (osc.wavetblpointer >> 8) & 0xFF, ctx)
+
             if noteName != self.lastNote[ch]:
                 self.lastNote[ch] = noteName
                 if noteName is None:
@@ -128,10 +134,16 @@ class ES5503(Chip):
 
     def finishUp(self, ctx: ContextManager):
         waves = []
+        print("Warning: ES5 samples will be broken so unless your song only uses wavetables this won't work until we implement the .fur writer.")
         for index, osc in enumerate(self.m_oscillators):
+            length = 2 ** (8 + osc.wavetblsize)
+            if length > 256:
+                self.reportOnce(index, "wavesize",
+                                f"oscillator {index} reads a {length}-sample wave; "
+                                f"Furnace caps wavetables at 256 samples, so it was skipped",
+                                ctx)
+                continue
             start = osc.wavetblpointer & WAVE_MASKS[osc.wavetblsize]
-            length = 2 ** (8 + osc.wavetblsize)  # 256 .. 32768
-            samples = self.waveRam[start:start + length]
-            waves.append(Wavetable(list(samples), 255,
+            waves.append(Wavetable(list(self.waveRam[start:start + length]), 255,
                                    f"{self.NAME} osc {index:02}"))
         self.write_wavetable_files(waves, ctx)

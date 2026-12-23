@@ -27,6 +27,7 @@ Most notable inaccuracies:
 - HuC6280 has no sample support.
 - VSU is very buggy especially with note lengths, you should adjust those by ear.
 - WonderSwan samples are a bit buggy
+- ES5503 doesn't export samples correctly, we'll need to do .fur writing to make that work.
 
 See the Issues tab for a list of other known bugs.
 
