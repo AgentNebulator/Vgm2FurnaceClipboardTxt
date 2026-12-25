@@ -183,11 +183,10 @@ class Chip:
             return
         # TODO: Detune is currently discarded cuz the math isn't figured out yet...
         #  it doesn't handle original chip deviation from standard tuning
-        if detune != 0x80:  # when detune is implemented, remove this guard cuz otherwise it won't return to neutral
-            ctx.debug.write(f"Warning: discarded {self.variantName} detune E5{
-                detune:02X} on channel {channel} because detune isn't implemented!\n")
+        ctx.debug.write(f"Warning: discarded {self.variantName} detune E5{
+            detune:02X} on channel {channel} because detune isn't implemented!\n")
 
-            # self.write(channel, "effect", f"E5{detune:02X}", ctx)
+        # self.write(channel, "effect", f"E5{detune:02X}", ctx)
 
     def writeNoteFromHz(self, channel: int, hz: float, ctx: ContextManager, instrument=-1):
         noteName, detune = hzToNoteName(hz)
