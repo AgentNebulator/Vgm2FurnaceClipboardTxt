@@ -110,7 +110,7 @@ class Chip:
     NAME: str  # name of the chip
     INSTRUMENT_OUTPUT: bool = False    # whether the chip makes .fui files
 
-    WAVETABLE_OUTPUT: bool = False     # whether the chip makes .fui files
+    WAVETABLE_OUTPUT: bool = False     # whether the chip makes .fuw files
     WRITTEN_WAVETABLES: bool = False   # whether the chip has already made .fuw files
 
     BASE_FURNACE_DEFAULT_EFFECTS: list[str] = ["E580"]
@@ -154,11 +154,6 @@ class Chip:
 
         self.INSTRUMENT_NUMS: list[int] = [-1] * self.CHANNELS
         self.INSTRUMENT_CACHE: dict[Hashable, int] = {}
-
-    # For super nice object oriented cleanness, i wonder if it would make sense to have like
-    # a "channel" class that it has instead of having a bunch of variables that get indexed by channel
-    # This is how MAME does it already. However, this refactor would be really scary so not doing it myself
-    # at least not right now.):
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         # TODO: There's a lot of reused code in the subclass implementations, maybe there could be a shared wrapper
