@@ -75,29 +75,29 @@ class WSwan(Chip):
                     self.set_freq(register, value, dual, ctx)
                 case _ if 0x88 <= register <= 0x8B:
                     if register == 0x89 and self.ch2_sample:
-                        self.set_sample(register, value, dual, ctx)
+                        self.set_sample(value, dual, ctx)
                     else:
                         self.set_panning_vols(register, value, dual, ctx)
                 case 0x8C:
-                    self.set_sweep_amt(register, value, dual, ctx)
+                    self.set_sweep_amt(value, dual, ctx)
                 case 0x8D:
-                    self.set_sweep_ticks(register, value, dual, ctx)
+                    self.set_sweep_ticks(value, dual, ctx)
                 case 0x8E:
-                    self.set_noise_control(register, value, dual, ctx)
+                    self.set_noise_control(value, dual, ctx)
                 case 0x8F:
-                    self.set_wavetables(register, value, dual, ctx)
+                    self.set_wavetables(value, dual, ctx)
                 case 0x90:
-                    self.set_channel_modes(register, value, dual, ctx)
+                    self.set_channel_modes(value, dual, ctx)
                 case 0x91:
-                    self.set_output_vol(register, value, dual, ctx)
+                    self.set_output_vol(value, dual, ctx)
                 case 0x94:
-                    self.set_voice_panning(register, value, dual, ctx)
+                    self.set_voice_panning(value, dual, ctx)
                 case 0x95:
                     # sound test; unnecessary?
                     ctx.debug.write(
-                        "Encounted sound test (assumed unnecessary)\n")
+                        "Encountered sound test (assumed unnecessary)\n")
                 case 0x9E:
-                    self.set_speaker_vol(register, value, dual, ctx)
+                    self.set_speaker_vol(value, dual, ctx)
                 case _:
                     self.reportUnknownRegister(register, value, ctx)
 
@@ -140,7 +140,7 @@ class WSwan(Chip):
         self.freqs[ch] = wSwanHz(self.freq_divisors[ch])
         self.writeNoteFromHz(ch, self.freqs[ch], ctx)
 
-    def set_sample(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_sample(self, data: int, dual: bool, ctx: ContextManager):
         # TODO: support this
         self.reportOnce(0, "WSwanSample",
                         "Attempted to play sample on WonderSwan. This is not supported yet!", ctx)
@@ -168,21 +168,21 @@ class WSwan(Chip):
                 self.writeVolume(ch, 0xF, ctx)
                 self.writeEffect(ch, 0x08, data, ctx)
 
-    def set_sweep_amt(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_sweep_amt(self, data: int, dual: bool, ctx: ContextManager):
         self.sweep_amt = data
         self.writeEffect(
             2 + self.get_dual_offset(dual),
             0x12, data, ctx
         )
 
-    def set_sweep_ticks(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_sweep_ticks(self, data: int, dual: bool, ctx: ContextManager):
         self.sweep_ticks = data
         self.writeEffect(
             2 + self.get_dual_offset(dual),
             0x12, data+1, ctx
         )
 
-    def set_noise_control(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_noise_control(self, data: int, dual: bool, ctx: ContextManager):
         tap_mode = data & 0b0000_0111
         self.noise_tap = tap_mode+1
 
@@ -220,7 +220,7 @@ class WSwan(Chip):
 
             self.write_wavetable_files(wavetables, ctx)
 
-    def set_wavetables(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_wavetables(self, data: int, dual: bool, ctx: ContextManager):
         ctx.debug.write("Setting wavetables.\n")
         if not dual:
             self.wavetable_offset = data
@@ -230,7 +230,7 @@ class WSwan(Chip):
         for ch in self.get_channel_range(dual):
             self.writeEffect(ch, 0x10, ch, ctx)
 
-    def set_channel_modes(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_channel_modes(self, data: int, dual: bool, ctx: ContextManager):
         for i, ch in enumerate(self.get_channel_range(dual)):
             isEnabled = bool(data & (2**i))
             self.enabled[ch] = isEnabled
@@ -273,7 +273,7 @@ class WSwan(Chip):
                     0x11, self.noise_tap, ctx
                 )
 
-    def set_output_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_output_vol(self, data: int, dual: bool, ctx: ContextManager):
         # there's more data in this write but we don't need it
         # we don't even really need this bc it's speaker exclusive
         # when you get better audio quality on headphone mode
@@ -299,7 +299,7 @@ class WSwan(Chip):
             0x20, effect, ctx
         )
 
-    def set_voice_panning(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_voice_panning(self, data: int, dual: bool, ctx: ContextManager):
         # voice only relevant to second channel
         ch = 1 + self.get_dual_offset(dual)
 
@@ -333,7 +333,7 @@ class WSwan(Chip):
         self.writeVolume(ch, 0xF, ctx)
         self.writeEffect(ch, 0x08, effect, ctx)
 
-    def set_speaker_vol(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_speaker_vol(self, data: int, dual: bool, ctx: ContextManager):
         # "The exact volume levels have not been verified"
         # "This port does not affect the headphone output in any way"
         # so, unimplementable but also does nothing on furnace default settings lol

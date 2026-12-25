@@ -7,7 +7,7 @@ if TYPE_CHECKING:
     # jank way to avoid circular dependency
     from context import ContextManager
 
-def hucHz(frequency, clock):
+def hucHz(frequency, clock) -> float:
     if frequency == 0:
         frequency = 0x1000
 
@@ -92,8 +92,8 @@ class HuC6280(Chip):
                 # global balance
                 self.balance = data
                 if data != 0xFF:
-                    print(f"Warning: Furnace doesn't support {self.variantName} global balance settings,"
-                          f"other than the default 0xFF.")
+                    self.reportOnce(0, "PCEGlobalBalance",f"Warning: Furnace doesn't support {self.variantName} global balance settings"
+                          f"other than the default 0xFF.", ctx)
                 self.was_global_balance_set = True
             case 0x02:
                 # channel frequency (LSB)

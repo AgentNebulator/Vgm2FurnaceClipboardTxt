@@ -182,11 +182,11 @@ class YM2203(Chip):
 
             # noise frequency, ssg channels
             case 0x6:
-                self.set_psg_noise(register, data, dual, ctx)
+                self.set_psg_noise(data, dual, ctx)
 
             # enable/disable noise and tone, ssg channels
             case 0x7:
-                self.set_psg_mixer(register, data, dual, ctx)
+                self.set_psg_mixer(data, dual, ctx)
 
             # volume & envelope active, ssg channels
             case _ if 0x08 <= register <= 0x0A:
@@ -197,7 +197,7 @@ class YM2203(Chip):
                 self.set_psg_env(register, data, dual, ctx)
 
             case 0x0D:
-                self.set_psg_env_shape(register, data, dual, ctx)
+                self.set_psg_env_shape(data, dual, ctx)
 
             # mode set & timer control
             case 0x27:
@@ -218,7 +218,7 @@ class YM2203(Chip):
 
             # operators on/off, fm channels
             case 0x28:
-                self.set_fm_op_mask(register, data, dual, ctx)
+                self.set_fm_op_mask(data, dual, ctx)
 
             # fm channel instrument parameters
             case _ if (0x30 <= register <= 0x9F) or (0xB0 <= register <= 0xB2):
@@ -256,17 +256,14 @@ class YM2203(Chip):
         if hz > 0:
             self.writeNoteFromHz(ch, hz, ctx)
 
-    def set_psg_noise(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_psg_noise(self, data: int, dual: bool, ctx: ContextManager):
         psg_noise = data & 0b0001_1111
 
         ch_range = PSG_CHANNELS if not dual else PSG_CHANNELS_DUAL
 
-        if not dual:
-            self.place_effect(ch_range, 0x21, psg_noise, ctx)
-        else:
-            self.place_effect(ch_range, 0x21, psg_noise, ctx)
+        self.place_effect(ch_range, 0x21, psg_noise, ctx)
 
-    def set_psg_mixer(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_psg_mixer(self, data: int, dual: bool, ctx: ContextManager):
         psg_noise = (data & 0b00111000) >> 3
         psg_tone = data & 0b00000111
 
@@ -323,7 +320,7 @@ class YM2203(Chip):
 
         self.place_effect(channels, effect_num, data, ctx)
 
-    def set_psg_env_shape(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_psg_env_shape(self, data: int, dual: bool, ctx: ContextManager):
         channels = PSG_CHANNELS if not dual else PSG_CHANNELS_DUAL
         shape = (data & 0b0000_1111)
         env_active = self.psg_modes[SSGMode.ENV] if not dual else self.psg_modes_dual[SSGMode.ENV]
@@ -360,7 +357,7 @@ class YM2203(Chip):
         if self.fm_op_masks[ch] != 0x0:
             self.write_fm_note(ch, dual, ctx)
 
-    def set_fm_op_mask(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_fm_op_mask(self, data: int, dual: bool, ctx: ContextManager):
         # src: ymfm src/ymfm_opn.cpp:176–185
 
         # Furnace just supports this as is! Yay

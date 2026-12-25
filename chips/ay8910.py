@@ -71,8 +71,6 @@ class AY8910(Chip):
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip, 3)
 
-        # TODO: give some indication to the user that "Microchip AY8930" is a separate chip in Furnace
-
         self.m_regs = [0] * 32
         self.m_mode = 0
         self.m_feature = 0 # default
@@ -99,6 +97,9 @@ class AY8910(Chip):
         self.m_feature = AY_FEATURES.get(chipType, 0)
         self.clkSel = bool(headers[0x79] & 0x10)  # YM2149 pin 26
         self.variantName = AY_VARIANTS.get(chipType, self.NAME)
+        if self.variantName == "AY8930":
+            print("FYI: 'Microchip AY8930' is a separate chip from AY-3-8910 in Furnace!")
+            # This can be removed when we implement the fur writer
 
     def chipDivider(self) -> int:
         divided = self.hasInternalDivider() or (self.hasClockSelectPin() and self.clkSel)

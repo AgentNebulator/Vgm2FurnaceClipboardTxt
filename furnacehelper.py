@@ -76,12 +76,12 @@ class FurnaceEffect:
 
 class FurnaceChannel:
     def __init__(self):
-        self.note: str | None = None
-        self.instrument: str | None = None
-        self.volume: str | None = None
+        self.note: str = BLANK_NOTE
+        self.instrument: str = BLANK_INSTRUMENT
+        self.volume: str = BLANK_VOLUME
         self.effects: list[FurnaceEffect] = []
 
-    def get(self, cell: Cell) -> list[FurnaceEffect] | str | None:
+    def get(self, cell: Cell) -> list[FurnaceEffect] | str :
         match cell:
             case Cell.NOTE:
                 return self.note
@@ -105,22 +105,17 @@ class FurnaceChannel:
                 self.volume = new
             case Cell.EFFECT:
                 raise SystemExit(
-                    "Attempted to overwrite list of effects. Use addEffect."
+                    "Attempted to overwrite list of effects. Use addEffect instead!"
                 )
 
-    def __getitem__(self, key: Cell) -> list[FurnaceEffect] | str | None:
+    def __getitem__(self, key: Cell) -> list[FurnaceEffect] | str :
         return self.get(key)
 
     def __setitem__(self, key, new):
         self.set(key, new)
 
     def isBlank(self) -> bool:
-        return (
-            self.note is None
-            and self.instrument is None
-            and self.volume is None
-            and len(self.effects) == 0
-        )
+        return isBlank(self.note) and isBlank(self.instrument) and isBlank(self.volume) and not self.effects
 
 
 class FurnaceLine:
@@ -135,11 +130,11 @@ class FurnaceLine:
     def __setitem__(self, key: int, new: FurnaceChannel):
         self.channels[key] = new
 
-    def get(self, ch: int, cell: Cell) -> str | None:
+    def get(self, ch: int, cell: Cell) -> str:
         # Don't use this for effects
         assert cell is not Cell.EFFECT, "use getEffects instead!"
         myCell = self[ch][cell]
-        assert isinstance(myCell, str | None)
+        assert isinstance(myCell, str)
         return myCell
 
     def getEffects(self, ch: int) -> list[FurnaceEffect]:
@@ -166,10 +161,9 @@ class FurnaceLine:
                 return slot
         return -1
 
-    def removeEffectSlot(self, ch: int, slot: int):
+    def removeEffectSlot(self, ch: int, slot: int) -> FurnaceEffect:
         # Find an effect and remove it.
-        effectsChannel = self.getEffectStrings(ch)
-        effectsChannel.pop(slot)
+        return self.getEffects(ch).pop(slot)
 
     def addEffect(self, ch: int, newEffect: FurnaceEffect) -> bool:
         # Effects can accumulate so column count gets decided at runtime.
@@ -192,9 +186,9 @@ class FurnaceLine:
         # passes in effectColumns from context cuz the line doesn't know how many there are by itself
         output = ""
         for ch, channel in enumerate(self.channels):
-            note = channel[Cell.NOTE] or BLANK_NOTE
-            inst = channel[Cell.INSTRUMENT] or BLANK_INSTRUMENT
-            vol = channel[Cell.VOLUME] or BLANK_VOLUME
+            note = channel[Cell.NOTE]
+            inst = channel[Cell.INSTRUMENT]
+            vol = channel[Cell.VOLUME]
 
             effects = self.getEffectStrings(ch)
             padded = effects + [BLANK_EFFECT] * \
@@ -214,7 +208,6 @@ class FurnaceLine:
 
 
 def hzToNoteName(hz) -> tuple[str, int]:
-    # TODO: bruh this totally throws out the fine pitch, we gotta add that somewhere
     if hz > 0:
         # semitones relative to A4
         exactSemitones = 12 * (math.log(hz / 440) / math.log(2))

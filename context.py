@@ -139,7 +139,7 @@ class ContextManager:
             self.currentLine.addEffect(index, effectClass)
             return
 
-        oldValue = self.currentLine.get(index, cell) or ""
+        oldValue = self.currentLine.get(index, cell)
 
         if oldValue != value and not isBlank(oldValue):
             self.collisions[cell] += 1
@@ -168,7 +168,7 @@ class ContextManager:
                 effectColumns[channel] = max(effectColumns[channel], count)
         if max(effectColumns) > 8:
             print(f"WARNING: {max(effectColumns)} effect columns needed, "
-                  f"but Furnace allows 8. Extra effects will be dropped.")
+                  f"but Furnace allows only 8. Extra effects will be dropped.")
         effectColumns = [min(c, 8)
                          for c in effectColumns]  # drop extra columns
         for rowIndex, line in enumerate(self.lines):

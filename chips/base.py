@@ -83,8 +83,8 @@ class Wavetable:
         body = bytearray()
         body += self.name.encode("utf-8") + b"\x00"
         body += length.to_bytes(4, "little")  # len
-        body += (0).to_bytes(4, "little")  # minimum, is always zero
-        body += self.maximum.to_bytes(4, "little")  # maximum
+        body += (0).to_bytes(4, "little")  # minimum amplitude, is always zero
+        body += self.maximum.to_bytes(4, "little")  # maximum amplitude
         for sample in self.samples:
             body += sample.to_bytes(4, "little")  # one 4-byte int each
         data = bytearray()  # the data to write
@@ -209,8 +209,7 @@ class Chip:
             ctx.collisions[Cell.NOTE] -= 1
 
     def writeVolume(self, channel: int, volume: int, ctx: ContextManager, force: bool = False):
-        # TODO: It would be really cool if this and the effect writer could see when another
-        #  write would be redundant by seeing which effects persist between notes
+
         if not force and volume == self.lastVolume[channel]:
             return
         self.lastVolume[channel] = volume
@@ -220,6 +219,8 @@ class Chip:
         # Commented out because it breaks things:
         # sometimes a VGM will set a note, set volume to 0, and then
         # bring the volume back up, expecting the note to continue
+
+        # Couldn't this just be remedied by setting self.VOLUME_ZERO_IS_NOTE_OFF to False? -fitc
 
         # elif self.VOLUME_ZERO_IS_NOTE_OFF and volume == 0:
         #     # extra check to ensure off doesn't overwrite an actual note

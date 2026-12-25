@@ -77,8 +77,6 @@ def main():
     nextRowSample: int = SAMPLES_PER_ROW  # prevents the first row from getting skipped
 
     while True:
-        #  TODO: ext 3ch mode should now be viable on YM2203.
-
         commandBytes: bytes = context.input.read(1)
 
         if commandBytes == b"":  # If the file ended, we're done.
