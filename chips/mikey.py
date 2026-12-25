@@ -79,7 +79,7 @@ class Mikey(Chip):
     INSTRUMENT_OUTPUT = True
 
     def __init__(self, clockSpeed: int, dualChip: bool):
-        super().__init__(clockSpeed, 4, dualChip)
+        super().__init__(clockSpeed, dualChip, 4)
 
         self.mAudioChannels: list[Channel] = [
             Channel() for _ in range(self.CHANNELS)]

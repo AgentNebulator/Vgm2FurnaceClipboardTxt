@@ -3,8 +3,7 @@ from __future__ import annotations
 import enum
 from typing import TYPE_CHECKING
 from chips.base import Chip, bit
-from furnacehelper import NOTE_NAMES, hzToNoteName
-from math import log2
+from furnacehelper import hzToNoteName
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
@@ -70,7 +69,7 @@ class AY8910(Chip):
     NAME = "AY8910" # aka AY-3-8910, AY-3-8912, etc.
 
     def __init__(self, clockSpeed: int, dualChip: bool):
-        super().__init__(clockSpeed, 3, dualChip)
+        super().__init__(clockSpeed, dualChip, 3)
 
         # TODO: give some indication to the user that "Microchip AY8930" is a separate chip in Furnace
 

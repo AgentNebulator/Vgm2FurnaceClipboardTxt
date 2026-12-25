@@ -22,7 +22,7 @@ class Channel:
         # - sample (latched sample data)
         # - clock (internal clock)
         # - counter (address counter for wavetable)
-    def note(self, clock) -> (str | None, int | None):
+    def note(self, clock) -> tuple[str | None, int | None]:
         # "result: (input clock / (chip divider * (frequency + 1)))"
         if self.frequency < 9:
             # "channel is halted for freq < 9"
@@ -44,7 +44,7 @@ class K051649(Chip):
 
 
     def __init__(self, clockSpeed: int, dualChip: bool):
-        super().__init__(clockSpeed, 5, dualChip)
+        super().__init__(clockSpeed, dualChip, 5)
 
         self.m_channel_list = [Channel() for _ in range(self.CHANNELS)] # channels
         self.m_test = [0] * (1 + dualChip)  # test pin (idk how relevant but including anyway)

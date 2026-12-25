@@ -27,7 +27,7 @@ class ES5503(Chip):
     WAVETABLE_OUTPUT = True
 
     def __init__(self, clockSpeed: int, dualChip: bool):
-        super().__init__(clockSpeed, 32, dualChip)
+        super().__init__(clockSpeed, dualChip, 32)
 
         self.m_oscillators = [ES5503_osc() for _ in range(self.CHANNELS)]
 

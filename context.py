@@ -1,4 +1,5 @@
 import os
+from typing import TextIO
 
 from chips import CHIP_CLASSES
 from chips.base import Chip
@@ -11,7 +12,7 @@ except ImportError:
     gzip = None
 
 
-class ContextManager():
+class ContextManager:
     def __init__(self, inputPath: str, outputPath: str, debugPath: str, instDir: str, preferFiles: bool):
         self.song_name = os.path.splitext(os.path.split(inputPath)[1])[0]
 
@@ -30,12 +31,8 @@ class ContextManager():
         else:
             self.input = open(inputPath, "rb")
 
-        self.output = open(outputPath, "w")
-        self.debug = (
-            open(debugPath, "w")
-            if debugPath
-            else open(os.devnull, "w")
-        )
+        self.output: TextIO = open(outputPath, "w")
+        self.debug: TextIO = open(debugPath, "w") if debugPath else open(os.devnull, "w")
 
         # the chips will handle this
         self.instrument_dir = instDir

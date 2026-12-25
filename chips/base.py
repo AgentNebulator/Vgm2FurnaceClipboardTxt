@@ -1,6 +1,6 @@
 from __future__ import annotations
 import os
-from furnacehelper import hzToNoteName, Cell, formatEffect, DIV_ENGINE_VERSION, isBlank
+from furnacehelper import hzToNoteName, Cell, formatEffect, DIV_ENGINE_VERSION
 from typing import TYPE_CHECKING, Sequence
 from collections.abc import Hashable
 
@@ -127,7 +127,7 @@ class Chip:
     def PERSISTENT_EFFECTS(self) -> set[str]:
         return self.BASE_PERSISTENT_EFFECTS | self.CHIP_PERSISTENT_EFFECTS
 
-    def __init__(self, clock_speed: int, base_channels: int, dual_chip: bool):
+    def __init__(self, clock_speed: int, dual_chip: bool, base_channels: int = 0):
         self.CLOCK_SPEED: int = clock_speed
         self.DUAL: bool = dual_chip  # if it's a dual chip
         self.BASE_CHANNELS: int = base_channels  # channels of a single chip

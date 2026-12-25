@@ -51,7 +51,7 @@ def formatEffect(effectName: int, effectParameter: int, wideParameter=False):
         return f"{effectName:01X}{effectParameter:03X}"
 
 
-class FurnaceEffect():
+class FurnaceEffect:
     def __init__(self, string: str, isInstrumentParam: bool = False):
         assert len(string) == 4
         assert re.fullmatch("[0-9A-F]{4}", string)
@@ -71,15 +71,15 @@ class FurnaceEffect():
         return self.string[2:4]
 
     def channelInRange(self, ch: int) -> bool:
-        return ch in self.validChannels
+        return ch in self.validChannels # Not sure what happened here...
 
 
-class FurnaceChannel():
+class FurnaceChannel:
     def __init__(self):
         self.note: str | None = None
         self.instrument: str | None = None
         self.volume: str | None = None
-        self.effects: list[FurnaceEffect] | None = []
+        self.effects: list[FurnaceEffect] = []
 
     def get(self, cell: Cell) -> list[FurnaceEffect] | str | None:
         match cell:
@@ -92,7 +92,7 @@ class FurnaceChannel():
             case Cell.EFFECT:
                 return self.effects
 
-    def set(self, cell: Cell, new: str | None):
+    def set(self, cell: Cell, new: str):
         match cell:
             case Cell.NOTE:
                 assert len(new) == 3
@@ -108,7 +108,7 @@ class FurnaceChannel():
                     "Attempted to overwrite list of effects. Use addEffect."
                 )
 
-    def __getitem__(self, key: Cell) -> list[str] | str | None:
+    def __getitem__(self, key: Cell) -> list[FurnaceEffect] | str | None:
         return self.get(key)
 
     def __setitem__(self, key, new):
@@ -123,26 +123,30 @@ class FurnaceChannel():
         )
 
 
-class FurnaceLine():
+class FurnaceLine:
     def __init__(self, channels: int):
         assert channels > 0
         self.channels: list[FurnaceChannel] = [
             FurnaceChannel() for _ in range(channels)]
 
-    def __getitem__(self, key) -> dict[Cell, None]:
+    def __getitem__(self, key: int) -> FurnaceChannel:
         return self.channels[key]
 
-    def __setitem__(self, key, new):
+    def __setitem__(self, key: int, new: FurnaceChannel):
         self.channels[key] = new
 
     def get(self, ch: int, cell: Cell) -> str | None:
         # Don't use this for effects
-        return self[ch][cell]
+        assert cell is not Cell.EFFECT, "use getEffects instead!"
+        myCell = self[ch][cell]
+        assert isinstance(myCell, str | None)
+        return myCell
+
+    def getEffects(self, ch: int) -> list[FurnaceEffect]:
+        return self[ch].effects
 
     def getEffectStrings(self, ch: int) -> list[str]:
-        effectsChannel = self.channels[ch][Cell.EFFECT]
-        assert isinstance(effectsChannel, list)
-        return [e.string for e in effectsChannel]
+        return [e.string for e in self.getEffects(ch)]
 
     def set(self, ch: int, cell: Cell, newCellValue: str):
         """Please use this method instead of setting properties directly."""
@@ -155,6 +159,7 @@ class FurnaceLine():
 
     def effectTypeExistsInRow(self, ch: int, effect: FurnaceEffect) -> int:
         effectsChannel = self[ch][Cell.EFFECT]
+        assert isinstance(effectsChannel, list)
         effectType = effect.type()
         for slot, existing in enumerate(effectsChannel):
             if effectType == existing.type():
@@ -169,6 +174,7 @@ class FurnaceLine():
     def addEffect(self, ch: int, newEffect: FurnaceEffect) -> bool:
         # Effects can accumulate so column count gets decided at runtime.
         effectsChannel = self[ch][Cell.EFFECT]
+        assert isinstance(effectsChannel, list)
 
         slot = self.effectTypeExistsInRow(ch, newEffect)
         if any([existingEffect == newEffect for existingEffect in effectsChannel]):
@@ -204,7 +210,7 @@ class FurnaceLine():
         return all(channel.isBlank() for channel in self.channels)
 
     def effectCounts(self) -> list[int]:
-        return [len(self[i][Cell.EFFECT]) for i in range(len(self.channels))]
+        return [len(self.getEffects(i)) for i in range(len(self.channels))]
 
 
 def hzToNoteName(hz) -> tuple[str, int]:

@@ -20,7 +20,7 @@ class SAA1099(Chip):
 
 
     def __init__(self, clockSpeed: int, dualChip: bool):
-        super().__init__(clockSpeed, 6, dualChip)
+        super().__init__(clockSpeed, dualChip, 6)
 
         # per-channel stuff
         self.freqs: list[int] = [-1] * self.CHANNELS                         # "frequency" in MAME saa1099_channel

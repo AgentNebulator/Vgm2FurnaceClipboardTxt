@@ -1,7 +1,6 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
 from chips.base import Chip, Wavetable
-from furnacehelper import hzToNoteName
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
@@ -26,7 +25,7 @@ class WSwan(Chip):
     VOLUME_ZERO_IS_NOTE_OFF = False
 
     def __init__(self, clockSpeed: int, dualChip: bool):
-        super().__init__(clockSpeed, 4, dualChip)
+        super().__init__(clockSpeed, dualChip, 4)
 
         self.CHIP_PERSISTENT_EFFECTS = {
             "10", "11", "12", "13", "20"  # all supported effects
@@ -39,8 +38,8 @@ class WSwan(Chip):
         ]
 
         self.freq_divisors = [0] * self.CHANNELS
-        self.freqs = [0] * self.CHANNELS
-        self.enabled = [True] * self.CHANNELS
+        self.freqs: list[float] = [0] * self.CHANNELS
+        self.enabled: list[bool] = [True] * self.CHANNELS
 
         self.panning_vols = [0] * self.CHANNELS
 
@@ -128,12 +127,12 @@ class WSwan(Chip):
             raise SystemExit(f"Unknown command to WSwan: {cmd}")  # what
 
     def set_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
-        ch = ((reg & 0b110) >> 1) + self.get_dual_offset(dual)
+        ch: int = ((reg & 0b110) >> 1) + self.get_dual_offset(dual)
 
         low: bool = not bool(reg & 0b1)
 
         if low:
-            self.freq_divisors[ch] = (self.freq_divisors[ch] & 0xF00) + (data)
+            self.freq_divisors[ch] = (self.freq_divisors[ch] & 0xF00) + data
         else:
             self.freq_divisors[ch] = (data << 8) + \
                 (self.freq_divisors[ch] & 0x0FF)
@@ -143,7 +142,8 @@ class WSwan(Chip):
 
     def set_sample(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         # TODO: support this
-        print("Attempted to play sample on WonderSwan. This is not supported!")
+        self.reportOnce(0, "WSwanSample",
+                        "Attempted to play sample on WonderSwan. This is not supported yet!", ctx)
 
     def set_panning_vols(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         ch = reg & 0b11 + self.get_dual_offset(dual)
@@ -232,9 +232,9 @@ class WSwan(Chip):
 
     def set_channel_modes(self, reg: int, data: int, dual: bool, ctx: ContextManager):
         for i, ch in enumerate(self.get_channel_range(dual)):
-            enabled = bool(data & (2**i))
-            self.enabled[ch] = enabled
-            if not enabled:
+            isEnabled = bool(data & (2**i))
+            self.enabled[ch] = isEnabled
+            if not isEnabled:
                 self.writeNoteOff(ch, ctx)
 
         prev_sample = self.ch2_sample
@@ -290,6 +290,9 @@ class WSwan(Chip):
                 effect = 2
             case 3:
                 effect = 1
+            case _:
+                ctx.debug.write(f"Warning, invalid speaker amplification value {speaker_amplification}! Command was skipped.\n")
+                return
 
         self.place_effect(
             self.get_channel_range(dual),
@@ -302,8 +305,6 @@ class WSwan(Chip):
 
         left_channel = data >> 2
         right_channel = data & 0b11
-
-        right_pan = 0
 
         if left_channel == 0 and right_channel == 0:
             self.writeVolume(ch, 0, ctx)

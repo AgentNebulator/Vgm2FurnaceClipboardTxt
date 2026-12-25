@@ -137,7 +137,7 @@ class YM2203(Chip):
     INSTRUMENT_OUTPUT = True
 
     def __init__(self, clockSpeed: int, dualChip: bool):
-        super().__init__(clockSpeed, 6, dualChip)
+        super().__init__(clockSpeed, dualChip, 6)
 
         self.psg_freqs: list[int] = [0] * self.CHANNELS
         self.psg_vols: list[int] = [0] * self.CHANNELS

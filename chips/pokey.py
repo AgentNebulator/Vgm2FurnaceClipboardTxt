@@ -32,7 +32,7 @@ class Pokey(Chip):
 
 
     def __init__(self, clockSpeed: int, dualChip: bool):
-        super().__init__(clockSpeed, 4, dualChip)
+        super().__init__(clockSpeed, dualChip, 4)
 
         # AUDF, indexed by Pokey channel 0-3
         self.freqs: list[int] = [0] * self.CHANNELS

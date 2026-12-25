@@ -45,13 +45,13 @@ def main():
             f" (input was {SAMPLES_PER_ROW}) "
         )
 
-    debug: bool = arguments.debug
+    debugOn: bool = arguments.debug
     preferFiles: bool = arguments.prefer_files
 
     inputPath = arguments.input
     outputPath: str = arguments.output or (inputPath + ".txt")
     debugPath: str = os.path.splitext(outputPath)[0] + "_debug.txt"
-    if not debug:
+    if not debugOn:
         debugPath = ""
 
     instDir: str = os.path.splitext(outputPath)[0] + "_instruments"

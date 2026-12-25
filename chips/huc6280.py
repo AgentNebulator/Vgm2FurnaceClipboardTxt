@@ -54,7 +54,7 @@ class HuC6280(Chip):
     WAVETABLE_OUTPUT = True
 
     def __init__(self, clockSpeed: int, dualChip: bool):
-        super().__init__(clockSpeed, 6, dualChip)
+        super().__init__(clockSpeed, dualChip, 6)
 
         self.channelSelect: int = 0
         self.balance = 0 # global balance
@@ -170,13 +170,13 @@ class HuC6280(Chip):
             case _:
                 self.reportUnknownRegister(register, data, ctx)
 
-    def getNoteName(self, channel: Channel) -> (str | None, int | None):
+    def getNoteName(self, channel: Channel) -> tuple[str | None, int | None]:
         # note that this channel would produce or None if none
         if channel.ORDER >= 4 and bit(channel.noiseControl, 7):
-            return (NOTE_NAMES[noiseNoteIndex(channel.noiseControl)], None)
+            return NOTE_NAMES[noiseNoteIndex(channel.noiseControl)], None
         hz = hucHz(channel.frequency, self.CLOCK_SPEED)
         if hz <= 0:
-            return (None, None)
+            return None, None
         return hzToNoteName(hz)
 
     def writeLevels(self, channel: Channel, ctx: ContextManager):
