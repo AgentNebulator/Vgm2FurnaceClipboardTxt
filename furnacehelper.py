@@ -65,6 +65,9 @@ class FurnaceEffect:
         return self.string == other.string
 
     def type(self) -> str:
+        # TODO: This and value() don't work properly for wideParameter effects like 3XXX. Perhaps
+        #  this class could be refactored to take wideParameter and type and value as constructor
+        #  args? I don't think there's any bugs as is but it isn't really logical.
         return self.string[0:2]
 
     def value(self) -> str:
