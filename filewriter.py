@@ -1,0 +1,363 @@
+import struct
+from typing import TYPE_CHECKING
+from furnacehelper import PROJECT_FILE_FORMAT_VER, PATTERN_SIZE, FurnaceLine, FurnaceChannel, Cell
+
+# specify little-endianness
+# need this a LOT in here especially
+LE = "little"
+
+if TYPE_CHECKING:
+    from context import ContextManager
+
+
+class ProjectFileWriter():
+    FILE_HEADER_SIZE = 32
+
+    def __init__(self):
+        # TODO: get these from context
+        self.ntsc: bool = True
+        self.chips: list[int] = [0x96]
+        self.channelsNum: int = 4
+        self.ordersNum: int = 1
+        self.instruments: list[bytearray] = []
+        self.wavetables: list[bytearray] = []
+        self.samples: list[bytearray] = []
+        self.effectColumnsList: list[int] = [1, 1, 1, 1]
+
+    def makeFileHeader(self) -> bytearray:
+        headerData = bytearray(b"-Furnace module-")
+        headerData += PROJECT_FILE_FORMAT_VER.to_bytes(2, LE)
+        headerData += b"\x00" * 2  # reserved
+        # pointer to song info (relative to start of file)
+        headerData += (32).to_bytes(4, LE)
+        headerData += b"\x00" * 8  # reserved
+
+        assert len(headerData) == self.FILE_HEADER_SIZE
+
+        return headerData
+
+    def makeAssetDir(self, assetsNum: int) -> bytearray:
+        assetDirData = bytearray(b"ADIR")
+        dirSize = 4  # default size of the block, holds dirsNum only
+        if assetsNum != 0:
+            # we don't actually make any dirs other than the uncategorized one
+            dirSize = 3 + assetsNum
+
+        assetDirData += dirSize.to_bytes(4, LE)
+        dirsNum = 0 if assetsNum == 0 else 1
+        assetDirData += dirsNum.to_bytes(4, LE)
+
+        if dirsNum > 0:
+            assetDirData += b"\x00"  # name (leave blank)
+            assetDirData += assetsNum.to_bytes(2, LE)
+            for asset in range(assetsNum):
+                assetDirData += asset.to_bytes(1, LE)
+
+        return assetDirData
+
+    def generatePatternData(self, patternLines: list[FurnaceChannel]) -> bytearray:
+        patternData = bytearray()
+        for line in patternLines:
+            if line.isBlank():
+                # write an empty row
+                # not using the "skip x rows" value for simplicity
+                # which inflates file size but come on
+                patternData += "\x00"
+                continue
+
+            noteBit = 0b0000_0001 * (line[Cell.NOTE] is not None)
+            instBit = 0b0000_0010 * (line[Cell.INSTRUMENT] is not None)
+            volBit = 0b0000_0100 * (line[Cell.VOLUME] is not None)
+            # grouping together effect bits because in this program
+            # the command and value will always be written together
+            effectsNum = len(line[Cell.EFFECT])
+            anyEffectsPresent = effectsNum > 0
+
+            baseEffectBits = 0b0001_1000 * (anyEffectsPresent)
+            lowExtEffectBit = 0b0010_0000 * \
+                (anyEffectsPresent and effectsNum > 1)
+            hiExtEffectBit = 0b0100_0000 * \
+                (anyEffectsPresent and effectsNum > 4)
+
+            combinedBits = (
+                noteBit & instBit & volBit
+                & baseEffectBits & lowExtEffectBit & hiExtEffectBit
+            )
+            patternData += combinedBits.to_bytes(1, LE)
+
+            # extra writes for low and high effect bits
+            if lowExtEffectBit:
+                effect0Bits = 0b0000_0011 * anyEffectsPresent
+                effect1Bits = 0b0000_1100 * (effectsNum >= 2)
+                effect2Bits = 0b0011_0000 * (effectsNum >= 3)
+                effect3Bits = 0b1100_0000 * (effectsNum >= 4)
+                lowExtBits = effect0Bits & effect1Bits & effect2Bits & effect3Bits
+                patternData += lowExtBits.to_bytes(1, LE)
+            if hiExtEffectBit:
+                effect4Bits = 0b0000_0011 * (effectsNum >= 5)
+                effect5Bits = 0b0000_1100 * (effectsNum >= 6)
+                effect6Bits = 0b0011_0000 * (effectsNum >= 7)
+                effect7Bits = 0b1100_0000 * (effectsNum >= 8)
+                hiExtBits = effect4Bits & effect5Bits & effect6Bits & effect7Bits
+                patternData += hiExtBits.to_bytes(1, LE)
+
+            if noteBit:
+                # TODO: handle this
+                patternData += "\x00"
+
+            if instBit:
+                # the rust programmer in me hates the string conversion
+                # ill figure out a better solution later
+                patternData += int(line[Cell.INSTRUMENT],
+                                   16).to_bytes(1, LE)
+            if volBit:
+                patternData += int(line[Cell.VOLUME], 16).to_bytes(1, LE)
+
+            for effect in line[Cell.EFFECT]:
+                patternData += int(effect.type()).to_bytes(1, LE)
+                patternData += int(effect.value()).to_bytes(1, LE)
+
+        # indicate the end of a pattern
+        patternData += "\xff"
+
+        return patternData
+
+    def makeAllPatterns(self, ctx: ContextManager) -> bytearray:
+        allPatternsData = bytearray()
+        patternsNum = 0
+
+        chunkedLines = [
+            ctx.lines[i:i + PATTERN_SIZE]
+            for i in range(0, len(ctx.lines), PATTERN_SIZE)
+        ]
+
+        for i, patternLines in chunkedLines:
+            pass
+
+        return allPatternsData
+
+    def write(self):
+        # source https://github.com/tildearrow/furnace/blob/master/papers/format.md
+        # and manually analyzing a project file i made
+        # having to use mostly the old formats here for compatibility
+
+        chipsNum = len(self.chips)
+        instrumentsNum = len(self.instruments)
+        wavetablesNum = len(self.wavetables)
+        samplesNum = len(self.samples)
+
+        patternCount = self.channelsNum * self.ordersNum
+
+        SPEED = 1
+        # TODO: this is inaccurate!
+        PATTERN_BLOCK_SIZE = 14
+
+        instDirBlock = self.makeAssetDir(instrumentsNum)
+        waveDirBlock = self.makeAssetDir(wavetablesNum)
+        sampDirBlock = self.makeAssetDir(samplesNum)
+
+        instDirSize, waveDirSize, sampDirSize = (
+            len(instDirBlock), len(waveDirBlock), len(sampDirBlock))
+
+        # start constructing file
+        fileData = bytearray()
+        headerData = self.makeFileHeader()
+        fileData += headerData
+
+        # SONG INFO
+
+        # TODO: calculate this correctly!
+        songInfoSize = 562
+        fileData += b"INFO"
+        fileData += songInfoSize.to_bytes(4, LE)
+
+        fileData += (0).to_bytes(1, LE)      # time base
+        fileData += (SPEED).to_bytes(1, LE)  # speed 1
+        fileData += (SPEED).to_bytes(1, LE)  # speed 2
+        # initial arp time (ignored?)
+        fileData += (1).to_bytes(1, LE)
+
+        # ticks per second
+        # TODO: What Does This Even Do? (dj-khaled.jpg)
+        # i tried changing base tempo to PAL 125 and this stayed the same
+        # maybe it should always be the ntsc value?
+        if self.ntsc:
+            tps = struct.pack('<f', 60.0)
+        else:
+            tps = struct.pack('<f', 50.0)
+        fileData += tps
+
+        fileData += (256).to_bytes(2, LE)      # pattern length
+        fileData += self.ordersNum.to_bytes(2, LE)
+        fileData += (4).to_bytes(1, LE)        # highlight A
+        fileData += (16).to_bytes(1, LE)       # highlight B
+        fileData += instrumentsNum.to_bytes(2, LE)
+        fileData += wavetablesNum.to_bytes(2, LE)
+        fileData += samplesNum.to_bytes(2, LE)
+        fileData += patternCount.to_bytes(4, LE)
+
+        # list of chips
+        # need to write 32 bytes, no matter how many chips
+        for i in range(32):
+            if i < chipsNum:
+                # TODO: determine chip byte from existing data
+                chipByte = self.chips[i]
+                fileData += chipByte.to_bytes(1, LE)
+            else:
+                fileData += b"\x00"
+
+        # list of volumes and pannings (for compatibilty with old furnace)
+        # setting all to 100% volume and central panning
+        fileData += b"\x40" * 32
+        fileData += b"\x00" * 32
+
+        # sound chip flag pointers
+        # we might have to modify this in the future but for now thankfully not
+        fileData += b"\x00" * 128
+
+        fileData += b"\x00"  # song name
+        fileData += b"\x00"  # song author
+        fileData += struct.pack('<f', 440.0)  # A4 tuning
+
+        # a bunch of flags to support deprecated features
+        # i grabbed the values from a modern project file and copied them in so it should be right
+        fileData += b"\x00\x02\x02\x01\x00\x00\x00\x00\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x01\x01"
+
+        # TODO: lots of stuff unhandled here!
+        # and recalculate size of asset directory based on actual number of assets
+        assetPointerOffset = (
+            self.FILE_HEADER_SIZE +
+            songInfoSize + instDirSize + waveDirSize + sampDirSize
+        )
+
+        # pointers to instruments
+        for i in range(instrumentsNum):
+            pass
+        # pointers to wavetables
+        for i in range(wavetablesNum):
+            pass
+        # pointers to samples
+        for i in range(samplesNum):
+            pass
+
+        # pointers to patterns
+        for i in range(patternCount):
+            fileData += (assetPointerOffset).to_bytes(4, LE)
+            assetPointerOffset += PATTERN_BLOCK_SIZE
+
+        # specify pattern names
+        # we name each one same as its order
+        # order 00 filled with 00 patterns, 01 with 01, and so forth
+        for order in range(self.ordersNum):
+            for _ in range(self.channelsNum):
+                fileData += order.to_bytes(1, LE)
+
+        # effect column width
+        for width in self.effectColumnsList:
+            fileData += width.to_bytes(1, LE)
+
+        # channel hide
+        fileData += b"\x03" * self.channelsNum
+        # channel collapse
+        fileData += b"\x00" * self.channelsNum
+        # channel names
+        fileData += b"\x00" * self.channelsNum
+        # channel short names
+        fileData += b"\x00" * self.channelsNum
+
+        # song comment
+        fileData += b"\x00"
+
+        # master volume
+        fileData += struct.pack('<f', 1.0)
+
+        # more compatibility flags copied from a modern project file
+        fileData += b"\x00\x00\x00\x00\x00\x01\x01\x00\x00\x01\x00\x00\x01\x04\x00\x00\x01\x01\x00\x00\x00\x00\x02\x00\x00\x00\x00\x00"
+
+        # virtual tempo numerator and denominator
+        fileData += (150).to_bytes(2, LE)
+        fileData += (150).to_bytes(2, LE)
+
+        # subsong name, comment, number of other subsongs
+        fileData += b"\x00"
+        fileData += b"\x00"
+        fileData += (0).to_bytes(1, LE)
+
+        # reserved
+        fileData += b"\x00" * 3
+
+        # skip over pointers to subsongs bc we have none
+
+        fileData += b"\x00"  # system name
+        fileData += b"\x00"  # album name
+        fileData += b"\x00"  # song name (JP Version)
+        fileData += b"\x00"  # song author (JP Version)
+        fileData += b"\x00"  # system name (JP Version)
+        fileData += b"\x00"  # album name (JP Version)
+
+        # per chip volume, panning, front/rear balance
+        for _ in range(chipsNum):
+            fileData += struct.pack('<f', 1.0)
+            fileData += b"\x00" * 4
+            fileData += b"\x00" * 4
+
+        # patchbay
+        # WHY is this so complicated
+        defaultConnections = 32
+        totalConnections = defaultConnections + (2 * chipsNum)
+        fileData += totalConnections.to_bytes(4, LE)
+
+        for chip in range(chipsNum):
+            # follows the hex format xxxy, where xxx is the chip num
+            # and y is the connection (0 for left ch, 1 for right ch)
+            fileData += (chip << 4).to_bytes(2, LE)
+            fileData += (0x0000).to_bytes(2, LE)
+            fileData += ((chip << 4) + 1).to_bytes(2, LE)
+            fileData += (0x0001).to_bytes(2, LE)
+
+        # hidden wave preview connections
+        for conn in range(defaultConnections//2):
+            fileData += (0xFFD0 + conn).to_bytes(4, LE)
+
+        # hidden metronome connections
+        for conn in range(defaultConnections//2):
+            fileData += (0xFFE0 + conn).to_bytes(4, LE)
+
+        # automatic patchbay on
+        fileData += (1).to_bytes(1, LE)
+
+        # more compat flags which should be off
+        fileData += b"\x00\x00\x00\x00\x00\x00\x00\x00"
+
+        # speed pattern (1 long, speed of 1)
+        fileData += (1).to_bytes(1, LE)
+        fileData += (SPEED).to_bytes(1, LE)
+        # speed pattern section is 16 long so pad out the rest
+        for _ in range(16-SPEED):
+            # padding is 6 because thats the default speed
+            fileData += b"\x06"
+
+        # 0 grooves, skip writing groove data
+        fileData += b"\x00"
+
+        # pointers to asset directories
+        dirPointerOffset = self.FILE_HEADER_SIZE + songInfoSize
+        fileData += dirPointerOffset.to_bytes(4, LE)
+        dirPointerOffset += instDirSize
+        fileData += dirPointerOffset.to_bytes(4, LE)
+        dirPointerOffset += waveDirSize
+        fileData += dirPointerOffset.to_bytes(4, LE)
+        dirPointerOffset += sampDirSize
+
+        assert len(fileData) == (self.FILE_HEADER_SIZE + songInfoSize)
+
+        # ASSET DIRECTORIES
+        fileData += self.makeAssetDir(instrumentsNum)
+        fileData += self.makeAssetDir(wavetablesNum)
+        fileData += self.makeAssetDir(samplesNum)
+
+        print(fileData)
+        print(len(fileData))
+
+        with open("test.fur", 'wb') as testfile:
+            testfile.write(fileData)

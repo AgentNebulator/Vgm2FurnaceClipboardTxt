@@ -8,7 +8,7 @@ import os
 
 from vgmtables import COMMAND_TO_CHIP, vgmOperandCount
 from context import ContextManager
-from furnacehelper import getProjectHeaders
+from filewriter import ProjectFileWriter
 
 
 def parseArguments():
@@ -32,7 +32,7 @@ def parseArguments():
 
 def main():
     # TODO: REMEMBER TO REMOVE THIS!!!!!
-    getProjectHeaders()
+    ProjectFileWriter().write()
     return
 
     arguments = parseArguments()
