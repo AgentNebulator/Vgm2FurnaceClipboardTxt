@@ -20,6 +20,7 @@ CHIP_CLOCKS = {
 # Furnace ids come from furnace_chips.py (generated from src/engine/sysDef.cpp)
 VGM_TO_FURNACE = {
     "PSG":          ("SMS", 0x3, 4),
+    "T6W28":        ("T6W28", 0xbf, 4),
     "YM2413":       ("OPLL", 0x89, 9),
     "YM2612":       ("YM2612", 0x83, 6),
     "YM2151":       ("YM2151", 0x82, 8),
@@ -124,6 +125,7 @@ CHIP_SPECIFIC_COMMANDS = {
 COMMAND_TO_CHIP = {item: k for k, v in CHIP_SPECIFIC_COMMANDS.items()
                    for item in v}
 
+CHIP_NAME_ALIASES = {"PSG": "T6W28"}
 
 def vgmOperandCount(command) -> int:
     # How many bytes follow a command

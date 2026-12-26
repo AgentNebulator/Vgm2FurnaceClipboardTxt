@@ -9,6 +9,7 @@ from chips.vsu import VSU
 from chips.k051649 import K051649
 from chips.mikey import Mikey
 from chips.es5503 import ES5503
+from chips.sn76489 import SN76489, T6W28
 
 CHIP_CLASSES: dict[str, type[Chip]] = {
     cls.NAME: cls for cls in (
@@ -21,6 +22,7 @@ CHIP_CLASSES: dict[str, type[Chip]] = {
       WSwan,
       K051649,
       Mikey,
-      ES5503
+      ES5503,
+      SN76489, T6W28  # closely related chips
     )
 }

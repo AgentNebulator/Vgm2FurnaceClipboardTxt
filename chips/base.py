@@ -139,6 +139,8 @@ class Chip:
     CHIP_FURNACE_DEFAULT_EFFECTS: set[str] = set() # redefine these in chip subclasses as needed
     CHIP_PERSISTENT_EFFECTS: set[str] = set() # redefine these in chip subclasses as needed
 
+    SHOULD_APPLY_DETUNE = True  # I THINK this is safe? If you get bad detuning turn this off
+
     @property
     def FURNACE_DEFAULT_EFFECTS(self) -> set[str]:
         return BASE_FURNACE_DEFAULT_EFFECTS | self.CHIP_FURNACE_DEFAULT_EFFECTS
@@ -147,11 +149,15 @@ class Chip:
     def PERSISTENT_EFFECTS(self) -> set[str]:
         return BASE_PERSISTENT_EFFECTS | self.CHIP_PERSISTENT_EFFECTS
 
+    @property
+    def CHIP_COUNT(self) -> int:
+        return 1 + self.DUAL
+
     def __init__(self, clock_speed: int, dual_chip: bool, base_channels: int = 0):
         self.CLOCK_SPEED: int = clock_speed
         self.DUAL: bool = dual_chip  # if it's a dual chip
         self.BASE_CHANNELS: int = base_channels  # channels of a single chip
-        self.CHANNELS: int = self.BASE_CHANNELS * (self.DUAL+1)
+        self.CHANNELS: int = self.BASE_CHANNELS * (self.CHIP_COUNT)
         # chips with variants can override in configureFromHeader()
         self.variantName = self.NAME
 
@@ -201,12 +207,12 @@ class Chip:
     def applyDetune(self, channel: int, detune: int | None, ctx: ContextManager):
         if detune is None:
             return
-        # TODO: Detune is currently discarded cuz the math isn't figured out yet...
-        #  it doesn't handle original chip deviation from standard tuning
-        ctx.debug.write(f"Warning: discarded {self.variantName} detune E5{
-            detune:02X} on channel {channel} because detune isn't implemented!\n")
-
-        # self.write(channel, "effect", f"E5{detune:02X}", ctx)
+        if self.SHOULD_APPLY_DETUNE:
+            self.writeEffect(channel, 0xE5, detune, ctx)
+        else:
+            ctx.debug.write(f"Warning: discarded {self.variantName} detune E5{
+                detune:02X} on channel {channel} because detune isn't implemented "
+                            f"for this chip!!\n")
 
     def writeNoteFromHz(self, channel: int, hz: float, ctx: ContextManager, instrument=-1):
         noteName, detune = hzToNoteName(hz)
@@ -233,8 +239,6 @@ class Chip:
         # Commented out because it breaks things:
         # sometimes a VGM will set a note, set volume to 0, and then
         # bring the volume back up, expecting the note to continue
-
-        # Couldn't this just be remedied by setting self.VOLUME_ZERO_IS_NOTE_OFF to False? -fitc
 
         # elif self.VOLUME_ZERO_IS_NOTE_OFF and volume == 0:
         #     # extra check to ensure off doesn't overwrite an actual note
@@ -386,3 +390,12 @@ class Chip:
     def parse_data_block(self, blockType: int, payload: bytes, ctx: ContextManager):
         """Called for every VGM data block. Chips that use data blocks can override this."""
         pass
+
+    def separateFurnaceChipWarning(self, variant: str | None = None,
+                                   generalName: str | None = None):
+        # This can be removed when we implement the fur writer
+        if variant is None:
+            variant = self.variantName
+        if generalName is None:
+            generalName = self.NAME
+        print(f"Warning: {variant} is a separate chip from {generalName} in Furnace!")

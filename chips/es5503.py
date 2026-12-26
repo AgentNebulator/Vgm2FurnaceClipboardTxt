@@ -4,6 +4,7 @@ from chips.base import Chip, Instrument, sampleFeature
 from furnacehelper import hzToNoteName
 
 # ES5503 is not actually supported by mainline Furnace. This code is written to fit LTVA1's "Furnace-B" fork.
+# See: https://github.com/LTVA1/furnace
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
@@ -50,6 +51,8 @@ class ES5503(Chip):
     SAMPLE_OUTPUT = True
 
     CHIP_PERSISTENT_EFFECTS = {"11", "12"}
+
+    SHOULD_APPLY_DETUNE = False # might be scuffed
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip, 32)

@@ -37,10 +37,10 @@ class SAA1099(Chip):
         self.amplitudes: list[tuple[int, int]] = [(0,0)] * self.CHANNELS    # "level" in MAME saa1099_channel. stereo
 
         # chip-wide variables
-        self.noiseParams: list[int] = [0] * 2 * (self.DUAL + 1)                 # "m_noise_params" in MAME
-        self.envelopeBitmask: list[int] = [0] * 2 * (self.DUAL + 1)             # envelope generator parameters as a bitmask
-        self.allChannelsEnable: list[bool] = [False] * (self.DUAL + 1)          # "m_all_ch_enable" in MAME
-        self.syncAllChannels: list[bool] = [False] * (self.DUAL + 1)            # "m_sync_state" in MAME
+        self.noiseParams: list[int] = [0] * 2 * self.CHIP_COUNT                 # "m_noise_params" in MAME
+        self.envelopeBitmask: list[int] = [0] * 2 * self.CHIP_COUNT             # envelope generator parameters as a bitmask
+        self.allChannelsEnable: list[bool] = [False] * self.CHIP_COUNT          # "m_all_ch_enable" in MAME
+        self.syncAllChannels: list[bool] = [False] * self.CHIP_COUNT            # "m_sync_state" in MAME
 
         # helper variables for writing to furnace without dupes
         self.overallVolume = [-1] * self.CHANNELS

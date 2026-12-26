@@ -11,21 +11,34 @@ try:
 except ImportError:
     gzip = None
 
-
 class ContextManager:
     def __init__(self, inputPath: str, outputPath: str, debugPath: str, instDir: str, preferFiles: bool):
         self.song_name = os.path.splitext(os.path.split(inputPath)[1])[0]
 
-        self.using_vgz = (gzip is not None) and inputPath.endswith(".vgz")
+        with open(inputPath, "rb") as probe:
+            INPUT_HAS_VGZ_EXTENSION = inputPath.endswith(".vgz")
+            INPUT_IS_ZIPPED = probe.read(2) == b"\x1f\x8b"   # gzip magic, RFC 1952
+            if INPUT_IS_ZIPPED and not INPUT_HAS_VGZ_EXTENSION:
+                print("Warning: This is a gzipped VGM file, but it does not have the proper VGM extension! "
+                      "This program will account for that, but if your file doesn't get properly parsed by "
+                      "other programs, that's probably why. You should rename your file to have the extension "
+                      ".vgz")
+            elif INPUT_HAS_VGZ_EXTENSION and not INPUT_IS_ZIPPED:
+                print("Warning: This file has the extension .vgz, but it is not a gzipped VGM! "
+                      "This program will account for that, but if your file doesn't get properly parsed by "
+                      "other programs, that's probably why. You should rename your file to have the extension "
+                      ".vgm")
+
+        self.inputIsCompressed = (gzip is not None) and INPUT_IS_ZIPPED
 
         # this ensures gzip is present
-        if gzip is None and inputPath.endswith(".vgz"):
+        if gzip is None and INPUT_IS_ZIPPED:
             raise SystemExit(
                 "Your Python environment does not have gzip. "
                 "Decompress the .vgz file to .vgm first and try again."
             )
 
-        if self.using_vgz:
+        if self.inputIsCompressed:
             assert gzip is not None
             self.input = gzip.open(inputPath)
         else:
@@ -40,9 +53,10 @@ class ContextManager:
 
         self.headers = self.input.read(256)
 
-        if bytes(self.headers[0:4]) != b"Vgm ":
+        startingBytes = bytes(self.headers[0:4])
+        if startingBytes != b"Vgm ":
             raise SystemExit(
-                f"{inputPath} is not a VGM file "
+                f"{inputPath} is not a valid VGM file "
                 f"(it does not start with the magic bytes \"Vgm \")."
             )
 
@@ -75,6 +89,10 @@ class ContextManager:
                 self.headers[chipOffset:chipOffset+4], "little")
 
             if 1_000_000 <= (rawClock & 0x3FFFFFFF) <= 100_000_000:
+                if chipName == "PSG" and rawClock & 0x80000000:
+                    # Split off T6 into its own chip
+                    chipName = "T6W28"
+                    rawClock &= ~0x40000000  # the "dual" is two halves of one chip
                 rawClocks[chipName] = rawClock
 
         self.chips = loadChips(rawClocks, self.headers)

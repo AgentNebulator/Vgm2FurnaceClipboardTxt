@@ -99,7 +99,7 @@ class AY8910(Chip):
         self.clkSel = bool(headers[0x79] & 0x10)  # YM2149 pin 26
         self.variantName = AY_VARIANTS.get(chipType, self.NAME)
         if self.variantName == "AY8930":
-            print("FYI: 'Microchip AY8930' is a separate chip from AY-3-8910 in Furnace!")
+            self.separateFurnaceChipWarning("Microchip AY8930", "AY-3-8910")
             # This can be removed when we implement the fur writer
 
     def chipDivider(self) -> int:
