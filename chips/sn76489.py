@@ -7,6 +7,11 @@ if TYPE_CHECKING:
     # jank way to avoid circular dependency
     from context import ContextManager
 
+# "Furnace reads the three fixed noise rates from the note's pitch class:
+# sms.cpp:334 does value = 2 - (note % 12), so C -> rate 2, C# -> 1, D -> 0.
+# Any other pitch class and Furnace skips the write entirely."
+FIXED_NOISE_NOTES = ("D-0", "C#0", "C-0")
+
 # https://github.com/mamedev/mame/blob/master/src/devices/sound/sn76496.cpp
 
 class SN76489(Chip):
@@ -43,7 +48,11 @@ class SN76489(Chip):
         return self.CLOCK_SPEED / (self.noiseDivider * period)
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
-        dual = cmd in (0x30, 0x3F)
+        if cmd in (0x4F, 0x3F):
+            # Game Gear stereo
+            self.m_stereo_mask[1 if cmd == 0x3F else 0] = operands[0]
+            return
+        dual = cmd == 0x30
         # SN7 is the only one where duality comes from command type and not register
         data = operands[0]
 
@@ -144,8 +153,10 @@ class SN76489(Chip):
                 print(f"{self.NAME}: unrecognised shift register width {width}; "
                       f"assuming {self.variantName}.")
 
-
     def channelAttenuation(self, localChannel: int, regOffset: int) -> int:
+        whichChip = regOffset // 8
+        if self.m_stereo and not self.m_stereo_mask[whichChip] & (0x11 << localChannel):
+            return 0xF
         return self.m_register[regOffset + localChannel * 2 + 1]
 
     def tonePeriod(self, localChannel: int, regOffset: int) -> int | None:
@@ -156,31 +167,32 @@ class SN76489(Chip):
         # where the counter degenerates and there's no usable note
         return None if self.m_sega_style_psg else 0x400
 
-    def noiseSettings(self, localChannel: int, regOffset: int) -> tuple[int | None, int]:
+    def noiseSettings(self, localChannel: int, regOffset: int) -> tuple[int | None, str | None, int]:
         # return period of noise, 20xy
         noiseRegister = self.m_register[localChannel * 2 + regOffset]
         rate = noiseRegister & 0x03  # bits 0-1
         mode = bit(noiseRegister, 2)
 
+        noteName = None
         if rate == 3:
             # use channel 2's period times two
             chainP = self.tonePeriod(2, regOffset)
-            if chainP:
-                period = chainP * 2
-            else:
-                period = None
+            period = chainP * 2 if chainP else None
         else:
-            period = 1 << (5 + rate)
+            period = None
+            noteName = FIXED_NOISE_NOTES[rate]
 
         x = 1 if rate == 3 else 0
         xy = (x << 4) | mode
 
-        return period, xy
+        return period, noteName, xy
 
     def panning(self, localChannel: int, whichChip: int) -> tuple[int, int]:
         mask = self.m_stereo_mask[whichChip]
         left = 0xF if bit(mask, 4 + localChannel) else 0
         right = 0xF if bit(mask, localChannel) else 0
+        if not (left or right):
+            return 0xF, 0xF  # just set volume to 0 instead
         return left, right
 
     def flushRow(self, ctx: ContextManager):
@@ -189,17 +201,19 @@ class SN76489(Chip):
             regOffset = whichChip * 8
             attenuation = self.channelAttenuation(localChannel, regOffset)
             self.writeVolume(channel, 0xF - attenuation, ctx)
-            if localChannel < 3: # tone
-                period = self.tonePeriod(localChannel, regOffset)
-            else: # noise channel
-                period, xy = self.noiseSettings(localChannel, regOffset)
-                self.writeEffect(channel, 0x20, xy, ctx)
 
             noteName = None
+            if localChannel < 3:  # tone
+                period = self.tonePeriod(localChannel, regOffset)
+            else:  # noise
+                period, noteName, xy = self.noiseSettings(localChannel, regOffset)
+                self.writeEffect(channel, 0x20, xy, ctx)
+
             if period:
                 hzOf = self.psgHz if localChannel < 3 else self.noiseHz
                 noteName, detune = hzToNoteName(hzOf(period))
                 self.applyDetune(channel, detune, ctx)
+
             if noteName != self.lastNote[channel]:
                 self.lastNote[channel] = noteName
                 if noteName is None:
@@ -213,7 +227,7 @@ class SN76489(Chip):
 
 class T6W28(SN76489):
     NAME = "T6W28"
-    CHIP_FURNACE_DEFAULT_EFFECTS = {"08FF", "2001"} # slightly different default noise mode
+    CHIP_FURNACE_DEFAULT_EFFECTS = {"08FF", "2001"} # slightly different default noise mode default
 
     def __init__(self, clockSpeed: int, _dualChip: bool):
         super().__init__(clockSpeed, False)
@@ -229,18 +243,11 @@ class T6W28(SN76489):
         self.toneDivider = 16
         self.noiseDivider = 15
 
-    def configureFromHeader(self, headers: bytes):
-        pass
-
-    def dualSanityCheck(self, register: int, isDualCommand: bool):
-        # Different semantics on 0x30 so we don't need to do this
-        pass
-
     def channelAttenuation(self, localChannel: int, _regOffset: int) -> int:
         return min(self.m_register[localChannel * 2 + 1],
                    self.m_register[8 + localChannel * 2 + 1])
 
-    def noiseSettings(self, _localChannel, _regOffset) -> tuple[int | None, int]:
+    def noiseSettings(self, _localChannel, _regOffset):
         # return period of noise, 20xy
         rate = self.m_register[8 + 6] & 3
         if rate == 3:
@@ -249,7 +256,7 @@ class T6W28(SN76489):
             period = 1 << (4 + rate)
             # Couldn't find any instances of this actually happening in VGMs but keeping this branch here just in case.
         mode = bit(self.m_register[8 + 6], 2)
-        return period, mode
+        return period, None, mode
 
     def panning(self, localChannel, whichChip) -> tuple[int, int]:
         attenL = self.m_register[localChannel * 2 + 1]      # in first bank
@@ -259,3 +266,11 @@ class T6W28(SN76489):
         outVol = max(volL, volR)    # intuit the volume overall
 
         return 0xF - (outVol - volL), 0xF - (outVol - volR) # panning should always be one F
+
+    def configureFromHeader(self, headers: bytes):
+        # No different variants to configure
+        pass
+
+    def dualSanityCheck(self, register: int, isDualCommand: bool):
+        # Different semantics on 0x30 so we don't need to do this
+        pass
