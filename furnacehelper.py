@@ -53,9 +53,38 @@ def formatEffect(effectName: int, effectParameter: int, wideParameter=False):
         return f"{effectName:01X}{effectParameter:03X}"
 
 
+# superclass for polymorphism
+class FurnaceCell():
+    def __init__(self, string: str):
+        self.string: str = string
+
+    def __eq__(self, other) -> bool:
+        return self.string == other.string
+
+
+class FurnaceNote(FurnaceCell):
+    def __init__(self, string: str, hz: int):
+        # could make a regex for this one too but im not gonna bother rn
+        assert len(string) == 3
+        super().__init__(string)
+
+        self.hz: int = hz
+
+
+class FurnaceInstrument(FurnaceCell):
+    def __init__(self, string: str):
+        assert re.fullmatch("[0-9A-F]{2}", string)
+        super().__init__(string)
+
+
+class FurnaceVolume(FurnaceCell):
+    def __init__(self, string: str):
+        assert re.fullmatch("[0-9A-F]{2}", string)
+        super().__init__(string)
+
+
 class FurnaceEffect():
     def __init__(self, string: str, isInstrumentParam: bool = False):
-        assert len(string) == 4
         assert re.fullmatch("[0-9A-F]{4}", string)
 
         self.string = string
@@ -72,18 +101,15 @@ class FurnaceEffect():
     def value(self) -> str:
         return self.string[2:4]
 
-    def channelInRange(self, ch: int) -> bool:
-        return ch in self.validChannels
-
 
 class FurnaceChannel():
     def __init__(self):
-        self.note: str | None = None
-        self.instrument: str | None = None
-        self.volume: str | None = None
+        self.note: FurnaceNote | None = None
+        self.instrument: FurnaceInstrument | None = None
+        self.volume: FurnaceVolume | None = None
         self.effects: list[FurnaceEffect] = []
 
-    def get(self, cell: Cell) -> list[FurnaceEffect] | str | None:
+    def get(self, cell: Cell) -> list[FurnaceEffect] | FurnaceCell | None:
         match cell:
             case Cell.NOTE:
                 return self.note
@@ -94,7 +120,7 @@ class FurnaceChannel():
             case Cell.EFFECT:
                 return self.effects
 
-    def set(self, cell: Cell, new: str | None):
+    def set(self, cell: Cell, new: FurnaceCell | None):
         match cell:
             case Cell.NOTE:
                 assert len(new) == 3
@@ -110,7 +136,7 @@ class FurnaceChannel():
                     "Attempted to overwrite list of effects. Use addEffect."
                 )
 
-    def __getitem__(self, key: Cell) -> list[FurnaceEffect] | str | None:
+    def __getitem__(self, key: Cell) -> FurnaceCell | list[FurnaceEffect] | None:
         return self.get(key)
 
     def __setitem__(self, key, new):
@@ -137,16 +163,25 @@ class FurnaceLine():
     def __setitem__(self, key, new):
         self.channels[key] = new
 
-    def get(self, ch: int, cell: Cell) -> str | None:
-        # Don't use this for effects
-        return self[ch][cell]
+    def getStringOf(self, ch: int, cell: Cell) -> FurnaceCell | None:
+        match cell:
+            case Cell.NOTE:
+                return self[ch].note or BLANK_NOTE
+            case Cell.INSTRUMENT:
+                return self[ch].instrument or BLANK_INSTRUMENT
+            case Cell.VOLUME:
+                self[ch].volume or BLANK_VOLUME
+            case Cell.EFFECT:
+                raise SystemExit(
+                    "Don't use getStringOf for effects, use getEffectStrings."
+                )
 
     def getEffectStrings(self, ch: int) -> list[str]:
         effectsChannel = self.channels[ch][Cell.EFFECT]
         assert isinstance(effectsChannel, list)
         return [e.string for e in effectsChannel]
 
-    def set(self, ch: int, cell: Cell, newCellValue: str):
+    def set(self, ch: int, cell: Cell, newCellValue: FurnaceCell):
         """Please use this method instead of setting properties directly."""
         if cell == Cell.EFFECT:
             raise SystemExit(
@@ -184,13 +219,13 @@ class FurnaceLine():
             # But this shouldn't happen for actual VGM files... I think.
             return True
 
-    def getString(self, effectColumns: list[int]) -> str:
+    def getFullString(self, effectColumns: list[int]) -> str:
         # passes in effectColumns from context cuz the line doesn't know how many there are by itself
         output = ""
-        for ch, channel in enumerate(self.channels):
-            note = channel[Cell.NOTE] or BLANK_NOTE
-            inst = channel[Cell.INSTRUMENT] or BLANK_INSTRUMENT
-            vol = channel[Cell.VOLUME] or BLANK_VOLUME
+        for ch in range(len(self.channels)):
+            note = self.getStringOf(ch, Cell.NOTE)
+            inst = self.getStringOf(ch, Cell.INSTRUMENT)
+            vol = self.getStringOf(ch, Cell.VOLUME)
 
             effects = self.getEffectStrings(ch)
             padded = effects + [BLANK_EFFECT] * \
@@ -200,7 +235,7 @@ class FurnaceLine():
         return output
 
     def debugString(self) -> str:
-        return self.getString(self.effectCounts())
+        return self.getFullString(self.effectCounts())
 
     def isUnchanged(self) -> bool:
         return all(channel.isBlank() for channel in self.channels)

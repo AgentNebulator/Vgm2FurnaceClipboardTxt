@@ -3,7 +3,7 @@ import os
 from chips import CHIP_CLASSES
 from chips.base import Chip
 from vgmtables import VGM_TO_FURNACE, CHIP_CLOCKS
-from furnacehelper import CLIPBOARD_STRING, patternHeader, FurnaceEffect, FurnaceLine, Cell, isBlank, PATTERN_SIZE
+from furnacehelper import CLIPBOARD_STRING, patternHeader, FurnaceEffect, FurnaceLine, Cell, FurnaceCell isBlank, PATTERN_SIZE
 
 try:
     import gzip
@@ -124,30 +124,29 @@ class ContextManager():
                 self.defaultEffects[(column, default[0:2])] = default
                 self.lastEffect[(column, default[0:2])] = default
 
-    def writeCell(self, channel: tuple[str, int], cell: Cell, value: str):
+    def writeCell(self, channel: tuple[str, int], cell: Cell, value: FurnaceCell):
         # Add value to the current row at a given position
         index = self.channelColumn[channel]
 
         if cell is Cell.EFFECT:
             chipName, _ = channel
-            if value[0:2] in self.chips[chipName].PERSISTENT_EFFECTS:
-                key = (index, value[0:2])
-                if self.lastEffect.get(key) == value:
+            if value.type() in self.chips[chipName].PERSISTENT_EFFECTS:
+                key = (index, value.type())
+                if self.lastEffect.get(key) == value.string:
                     self.debug.write(f"Skipping redundant {
-                                     value} on ch{index}\n")
+                                     value.string} on ch{index}\n")
                     return
-                self.lastEffect[key] = value
+                self.lastEffect[key] = value.string
 
-            effectClass = FurnaceEffect(value)
-            self.currentLine.addEffect(index, effectClass)
+            self.currentLine.addEffect(index, value)
             return
 
-        oldValue = self.currentLine.get(index, cell) or ""
+        oldValue = self.currentLine.getStringOf(index, cell) or ""
 
-        if oldValue != value and not isBlank(oldValue):
+        if oldValue != value.string and not isBlank(oldValue):
             self.collisions[cell] += 1
             self.debug.write(f"WARNING: Overwrote {cell}: {
-                oldValue} with {value}!\n")
+                oldValue} with {value.string}!\n")
 
         self.debug.write(self.currentLine.debugString() + "\n")
 
@@ -177,7 +176,7 @@ class ContextManager():
         for rowIndex, line in enumerate(self.lines):
             if rowIndex % PATTERN_SIZE == 0:
                 self.writeNewPattern(rowIndex // PATTERN_SIZE)
-            self.output.write(line.getString(effectColumns) + "\n")
+            self.output.write(line.getFullString(effectColumns) + "\n")
 
         return effectColumns
 

@@ -11,6 +11,10 @@ if TYPE_CHECKING:
 
 
 class ProjectFileWriter():
+    # source https://github.com/tildearrow/furnace/blob/master/papers/format.md
+    # and manually analyzing a project file i made
+    # having to use mostly the old formats here for compatibility with non-dev version
+    #
     FILE_HEADER_SIZE = 32
 
     def __init__(self):
@@ -126,21 +130,27 @@ class ProjectFileWriter():
         allPatternsData = bytearray()
         patternsNum = 0
 
-        chunkedLines = [
-            ctx.lines[i:i + PATTERN_SIZE]
-            for i in range(0, len(ctx.lines), PATTERN_SIZE)
-        ]
+        channels = zip(line.channels for line in ctx.lines)
 
-        for i, patternLines in chunkedLines:
-            pass
+        for channelLines in channels:
+            chunkedLines = [
+                channelLines[i:i + PATTERN_SIZE]
+                for i in range(0, len(channelLines), PATTERN_SIZE)
+            ]
+
+            for i, patternLines in enumerate(chunkedLines):
+                patternsNum += 1
+                patternData = self.generatePatternData(patternLines)
+
+                allPatternsData += b"PATN"
+                allPatternsData += (5 + len(patternData)
+                                    ).to_bytes(4, LE)  # size
+                allPatternsData += "\x00"  # subsong (first one)
+                allPatternsData += i.to_bytes(1, LE)  # channel
 
         return allPatternsData
 
     def write(self):
-        # source https://github.com/tildearrow/furnace/blob/master/papers/format.md
-        # and manually analyzing a project file i made
-        # having to use mostly the old formats here for compatibility
-
         chipsNum = len(self.chips)
         instrumentsNum = len(self.instruments)
         wavetablesNum = len(self.wavetables)

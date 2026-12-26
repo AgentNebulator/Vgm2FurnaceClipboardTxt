@@ -1,6 +1,6 @@
 from __future__ import annotations
 import os
-from furnacehelper import hzToNoteName, Cell, formatEffect, DIV_ENGINE_VERSION, isBlank
+from furnacehelper import hzToNoteName, Cell, formatEffect, DIV_ENGINE_VERSION, isBlank, FurnaceNote, FurnaceInstrument, FurnaceVolume, FurnaceEffect
 from typing import TYPE_CHECKING, Sequence
 from collections.abc import Hashable
 
@@ -173,8 +173,12 @@ class Chip:
         dualChannels = self.BASE_CHANNELS * dual
         return [c for c in range(dualChannels, self.BASE_CHANNELS+dualChannels)]
 
-    def write(self, channel: int, cell: Cell, data: str, ctx: ContextManager):
-        ctx.writeCell((self.NAME, channel), cell, data)
+    def write(self, channel: int, cell: Cell, string: str, ctx: ContextManager, hz: int = 0):
+        match cell:
+            case Cell.NOTE:
+                cellClass =
+
+        ctx.writeCell((self.NAME, channel), cell, string)
 
     def writeNote(self, channel: int, noteName: str, ctx: ContextManager, instrument=-1):
         # Writes a note manually
@@ -199,6 +203,12 @@ class Chip:
         # Writes note plus instrument. Maybe change this logic later...
         self.writeNote(channel, noteName, ctx, instrument)
         self.applyDetune(channel, detune, ctx)
+
+        # TODO: was working on writing a note from hz!
+        # covered here https://github.com/tildearrow/furnace/blob/13ca531e0fedb64edf724f6887c0761591f8e31d/src/engine/fileOps/fur.cpp#L1994
+        # unclear exactly how it works? maybe parse a file and edit it to test
+        # either way str writes have been updated we now support hz directly
+        # so uh you can fix this function to write hz and then finish note in filewriter.py
 
     def writeNoteOff(self, channel: int, ctx: ContextManager):
         prev_collisions = ctx.collisions[Cell.NOTE]
