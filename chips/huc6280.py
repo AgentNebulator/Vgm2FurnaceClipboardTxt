@@ -53,6 +53,9 @@ class HuC6280(Chip):
     VOLUME_ZERO_IS_NOTE_OFF = False # bit 7 of 0x04 is the real key-off
     WAVETABLE_OUTPUT = True
 
+    CHIP_PERSISTENT_EFFECTS = {"10", "11", "12", "13", "17", "EA"}
+    CHIP_FURNACE_DEFAULT_EFFECTS = {"08FF", "1100"}  # center panning full volume, noise mode off
+
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip, 6)
 
@@ -64,9 +67,6 @@ class HuC6280(Chip):
 
         self.wavetables: dict[tuple[int, ...], int] = {}
         self.myChannels: list[Channel] = [Channel(i) for i in range(self.CHANNELS)]
-
-        self.CHIP_PERSISTENT_EFFECTS = {"10", "11", "12", "13", "17", "EA"}
-        self.CHIP_FURNACE_DEFAULT_EFFECTS = ["08FF", "1100"]  # center panning full volume, noise mode off
 
         self.was_global_balance_set = False
 
@@ -144,6 +144,7 @@ class HuC6280(Chip):
                         # TODO: write waveform effect 10xx
                     case 0x40: # Direct D/A
                         selectedChannel.dda = data & 0x1F
+                        # TODO: implement samples, we can totally do this now
                         ctx.debug.write(f"Samples are unsupported, sorry! Do this part of the rip in your DAW.")
                     case _:
                         ctx.debug.write(f"Warning, weird path within {register:02X}")

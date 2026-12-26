@@ -86,9 +86,13 @@ class ContextManager:
                     f"It looks like {chip.variantName} is a dual-chip! "
                     f"Support is preliminary, so there might be bugs."
                 )
-            if chip.INSTRUMENT_OUTPUT or chip.WAVETABLE_OUTPUT:
-                print(
-                    "Instruments or wavetables need to be generated. Load them into your Furnace file when you make the rip.")
+            kindsOfFileOutput = [name for flag, name in (
+                (chip.INSTRUMENT_OUTPUT, "instruments"),
+                (chip.WAVETABLE_OUTPUT, "wavetables"),
+                (chip.SAMPLE_OUTPUT, "samples")) if flag]
+            if kindsOfFileOutput:
+                print(f"{chip.variantName} {' and '.join(kindsOfFileOutput)} may need to be generated. "
+                      "Load them into your Furnace file by filename order when you make the rip.")
                 if not os.path.exists(instDir):
                     os.mkdir(instDir)
 
@@ -197,11 +201,12 @@ class ContextManager:
         """On the first row, an effect whose net value equals Furnace's
         post-reset state gives us nothing and just takes up column space."""
         for (column, _), default in self.defaultEffects.items():
-            effects = line.getEffectStrings(column)
-            if default in effects:
-                effects.remove(default)
-                self.debug.write(f"Stripped default {
-                                 default} from ch{column} on row 0\n")
+            effects = line.getEffects(column)
+            for effect in effects:
+                if effect.string == default:
+                    effects.remove(effect)
+                    self.debug.write(f"Stripped default {default} from ch{column} on row 0\n")
+                    break
 
     def close(self):
         self.input.close()

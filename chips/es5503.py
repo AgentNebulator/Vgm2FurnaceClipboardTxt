@@ -1,7 +1,9 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
-from chips.base import Chip, Wavetable
+from chips.base import Chip, Instrument, sampleFeature
 from furnacehelper import hzToNoteName
+
+# ES5503 is not actually supported by mainline Furnace. This code is written to fit LTVA1's "Furnace-B" fork.
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
@@ -18,13 +20,36 @@ class ES5503_osc:
 
 
 # LTVA1's fork: calcFreq(..., chipClock, CHIP_FREQBASE * 130.81 * 2 / 211.0)
-ES5503_DIVIDER = 894886.0 * 130.81 * 2 / 211.0   # = 1109573.8167
+# but LTVA1 admits "why freq calc is wrong?" I've adjusted it by ear.
+ES5503_DIVIDER = 894886.0 * 130.81 * 4 / 211.0
 
 WAVE_MASKS = (0x1ff00, 0x1fe00, 0x1fc00, 0x1f800, 0x1f000, 0x1e000, 0x1c000, 0x18000)
 
+def es5503Feature(oscMode: int, softpan: bool = False,
+                  phaseReset: bool = False) -> tuple[bytes, bytearray]:
+    # E3 packs three fields into one byte: mode in 7-6, softpan in 5, phase reset in 4
+    return b"E3", bytearray([((oscMode & 3) << 6)
+                             | (int(softpan) << 5)
+                             | (int(phaseReset) << 4)])
+
+class ES5503Instrument(Instrument):
+    TYPE = 56
+    MAGIC = b"FINB" # Furnace-B's own magic
+    VERSION = 216   # Furnace B's DIV_ENGINE_VERSION
+
+    def __init__(self, sampleIndex: int, oscMode: int):
+        self.sampleIndex = sampleIndex
+        self.oscMode = oscMode
+
+    def features(self, ctx) -> list[tuple[bytes, bytearray]]:
+        return [sampleFeature(self.sampleIndex), es5503Feature(self.oscMode)]
+
+
 class ES5503(Chip):
     NAME = "ES5503" # Apple IIgs
-    WAVETABLE_OUTPUT = True
+    SAMPLE_OUTPUT = True
+
+    CHIP_PERSISTENT_EFFECTS = {"11", "12"}
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip, 32)
@@ -32,13 +57,11 @@ class ES5503(Chip):
         self.m_oscillators = [ES5503_osc() for _ in range(self.CHANNELS)]
 
         self.m_oscsenabled = 0
-        self.m_scan_off = False
+        # removed m_scan_off
         self.waveRam = bytearray(0x20000)   # 128K: the pointer is 17 bits incl. the bank
 
         self.lastNote: list[str | None] = [None] * self.CHANNELS
-
-        self.CHIP_PERSISTENT_EFFECTS = {"11", "12", "13", "14", "15"}
-
+        self.outputs = 2 # stereo or mono
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         # 0xD5 pp aa dd
@@ -68,9 +91,11 @@ class ES5503(Chip):
                 case 0x80: # wavetable pointer
                     self.m_oscillators[osc].wavetblpointer &= 0x10000
                     self.m_oscillators[osc].wavetblpointer |= (data << 8)
+                    self.WRITTEN_INSTRUMENTS[osc] = False
                 case 0xa0: # oscillator control
                     # skip irqpend
                     self.m_oscillators[osc].control = data
+                    self.WRITTEN_INSTRUMENTS[osc] = False
                 case 0xc0:  # bank select / wavetable size / resolution
                     if data & 0x40: # bank select, effectively A16 for external addressing
                         self.m_oscillators[osc].wavetblpointer |= 0x10000
@@ -79,6 +104,7 @@ class ES5503(Chip):
 
                     self.m_oscillators[osc].wavetblsize = ((data >> 3) & 7)
                     self.m_oscillators[osc].resolution  = (data & 7)
+                    self.WRITTEN_INSTRUMENTS[osc] = False
                 case _:
                     self.reportUnknownRegister(offset, data, ctx)
         else: # global registers
@@ -87,7 +113,7 @@ class ES5503(Chip):
                     pass # interrupt status
                 case 0xe1: # oscillator enable
                     self.m_oscsenabled = ((data >> 1) & 0x1f) + 1
-                    self.m_scan_off = False
+
                 case 0xe2: # A/D converter
                     pass
                 case _:
@@ -98,13 +124,28 @@ class ES5503(Chip):
             return
         start = int.from_bytes(payload[0:4], "little")
         data = payload[4:]
-        self.waveRam[start:start + len(data)] = data
-        ctx.debug.write(f"{self.variantName}: {len(data)} bytes of wave RAM at {start:#06x}\n")
+        end = start + len(data)
+        if end > len(self.waveRam):
+            raise SystemExit(f"{self.variantName}: wave RAM block of {len(data)} bytes "
+                             f"at {start:#07x} runs past the chip's 128K of memory!")
+        self.waveRam[end - len(data):end] = data
 
     def hz(self, osc: ES5503_osc) -> float:
-        return osc.freq * self.CLOCK_SPEED / ES5503_DIVIDER
+        return osc.freq * (self.CLOCK_SPEED / 8) / ES5503_DIVIDER
+
+    def oscSample(self, osc: ES5503_osc) -> int:
+        start = osc.wavetblpointer & WAVE_MASKS[osc.wavetblsize]
+        window = 2 ** (8 + osc.wavetblsize)
+        data = bytes(self.waveRam[start:start + window])
+        # the oscillator halts on a zero byte, so the window is only an upper bound
+        end = data.find(0)
+        if end >= 0:
+            data = data[:end]
+        return self.currentSample((start, len(data)), data,
+                                  f"{self.NAME} {start:05X}+{len(data)}")
 
     def flushRow(self, ctx: ContextManager):
+        self.writeEffect(0, 0x11, self.m_oscsenabled, ctx)
         for ch in range(self.CHANNELS):
             osc = self.m_oscillators[ch]
 
@@ -114,36 +155,36 @@ class ES5503(Chip):
             if audible:
                 noteName, detune = hzToNoteName(self.hz(osc))
                 self.applyDetune(ch, detune, ctx)
+                instrument = self.currentInstrument(
+                    ch, ES5503Instrument(self.oscSample(osc),  (osc.control >> 1) & 3), ctx)
             else:
                 noteName = None
+                instrument = -1
 
             self.writeVolume(ch, osc.vol, ctx)
 
-            self.writeEffect(0, 0x11, self.m_oscsenabled, ctx)
-            self.writeEffect(ch, 0x12, (osc.control >> 4) & 7, ctx)
-            self.writeEffect(ch, 0x15, (osc.control >> 1) & 3, ctx)
-            self.writeEffect(ch, 0x13, osc.wavetblsize, ctx)
-            self.writeEffect(ch, 0x14, (osc.wavetblpointer >> 8) & 0xFF, ctx)
+            if self.outputs > 1: # if stereo
+                self.writeEffect(ch, 0x12, (osc.control >> 4) & 7, ctx)
 
             if noteName != self.lastNote[ch]:
                 self.lastNote[ch] = noteName
                 if noteName is None:
                     self.writeNoteOff(ch, ctx)
                 else:
-                    self.writeNote(ch, noteName, ctx)
+                    self.writeNote(ch, noteName, ctx, instrument)
 
     def finishUp(self, ctx: ContextManager):
-        waves = []
-        print("Warning: ES5 samples will be broken so unless your song only uses wavetables this won't work until we implement the .fur writer.")
-        for index, osc in enumerate(self.m_oscillators):
-            length = 2 ** (8 + osc.wavetblsize)
-            if length > 256:
-                self.reportOnce(index, "wavesize",
-                                f"oscillator {index} reads a {length}-sample wave; "
-                                f"Furnace caps wavetables at 256 samples, so it was skipped",
-                                ctx)
-                continue
-            start = osc.wavetblpointer & WAVE_MASKS[osc.wavetblsize]
-            waves.append(Wavetable(list(self.waveRam[start:start + length]), 255,
-                                   f"{self.NAME} osc {index:02}"))
-        self.write_wavetable_files(waves, ctx)
+        total = sum(len(s.data) for s in self.samples)
+        if total > 0x10000:
+            self.reportOnce(0, "samplemem",
+                            f"{total} bytes of samples, but Furnace's ES5503 has only "
+                            f"65536 bytes of sample memory, so some won't fit\n", ctx)
+        self.write_sample_files(ctx)
+
+    def configureFromHeader(self, headers: bytes):
+        self.outputs = headers[0xd4] if len(headers) > 0xd4 else 0
+        if self.outputs == 0:
+            self.outputs = 2  # field wasn't filled in, assuming stereo
+        if self.outputs < 2:
+            print(f"{self.NAME}: this song is mono. Set the chip to mono in Furnace-B's "
+                  f"Chip Manager to match the original hardware.")

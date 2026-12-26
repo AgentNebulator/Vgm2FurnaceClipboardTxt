@@ -9,8 +9,6 @@ if TYPE_CHECKING:
 
 SCC_DIVIDER = 16    # Furnace's CHIP_DIVIDER. MAME uses 32
 
-
-
 class Channel:
     def __init__(self):
         self.frequency = 0 # frequency;
@@ -41,7 +39,7 @@ class K051649(Chip):
     VOLUME_ZERO_IS_NOTE_OFF = False  # key off is a separate thing
     WAVETABLE_OUTPUT = True
 
-
+    CHIP_PERSISTENT_EFFECTS = {"10"}
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip, 5)
@@ -54,8 +52,6 @@ class K051649(Chip):
         self.lastNote: list[str | None] = [None] * self.CHANNELS  # last note that was played
         self.lastKey = [False] * self.CHANNELS  # previous keyOn/keyOff state.
         self.keyedOnThisRow = [False] * self.CHANNELS # whether a keyOn event happened this row at all
-
-        self.CHIP_PERSISTENT_EFFECTS = {"10"}
 
     def configureFromHeader(self, headers: bytes):
         clock = int.from_bytes(headers[0x9C:0xA0], "little")

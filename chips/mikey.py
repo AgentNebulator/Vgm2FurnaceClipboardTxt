@@ -78,6 +78,8 @@ class Mikey(Chip):
     NAME = "Mikey"  # Lynx
     INSTRUMENT_OUTPUT = True
 
+    CHIP_FURNACE_DEFAULT_EFFECTS = {"08FF"}
+
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip, 4)
 
@@ -91,7 +93,6 @@ class Mikey(Chip):
         # removed "mRegisterPool", not necessary for conversion
 
         # helpers
-        self.CHIP_FURNACE_DEFAULT_EFFECTS = ["08FF"]
         self.lastNote: list[str | None] = [None] * self.CHANNELS
         self.lfsrWritten: list[bool] = [False] * self.CHANNELS
 

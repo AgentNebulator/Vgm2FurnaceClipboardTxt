@@ -1,5 +1,5 @@
 from __future__ import annotations
-import os
+import os, io, wave
 from furnacehelper import hzToNoteName, Cell, formatEffect, DIV_ENGINE_VERSION
 from typing import TYPE_CHECKING, Sequence
 from collections.abc import Hashable
@@ -11,15 +11,12 @@ if TYPE_CHECKING:
 # This clutters up the debug like crazy, disabling it
 SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG = False
 
-
 def bit(data: int, bitIndex: int) -> int:
     # Helper method based off a similar one from MAME
     return (data >> bitIndex) & 1
 
-
 # TODO shouldn't this be 260? not changing it cuz im scared of breaking stuff lol
 DIV_INSTRUMENT_VERSION = 232
-
 
 def macroBlock(code: int, values: list[int], wordSize: int = 2,
                loop: int = 0xFF, release: int = 0xFF, speed: int = 1) -> bytearray:
@@ -43,9 +40,17 @@ def macroFeature(*blocks: bytearray) -> tuple[bytes, bytearray]:
     payload += bytes([0xFF])
     return b"MA", payload
 
+def sampleFeature(sampleIndex: int) -> tuple[bytes, bytearray]:
+    payload = bytearray()
+    payload += sampleIndex.to_bytes(2, "little")   # initSample
+    payload += bytes([0b010])                      # useSample, bit 1
+    payload += bytes([0])                          # waveLen, unused without useWave
+    return b"SM", payload
 
 class Instrument:
     TYPE: int  # .fui instrument type number
+    MAGIC: bytes = b"FINS" # mainline Furnace compatibility
+    VERSION: int = DIV_INSTRUMENT_VERSION
 
     def features(self, ctx: ContextManager) -> list[tuple[bytes, bytearray]]:
         """Each feature block as (2-char code, payload)."""
@@ -61,8 +66,8 @@ class Instrument:
 
     def get_instrument_data(self, ctx: ContextManager) -> bytearray:
         # SOURCE: https://github.com/tildearrow/furnace/blob/master/papers/newIns.md
-        data = bytearray(b"FINS")
-        data += DIV_INSTRUMENT_VERSION.to_bytes(2, "little")
+        data = bytearray(self.MAGIC)
+        data += self.VERSION.to_bytes(2, "little")
         data += self.TYPE.to_bytes(2, "little")
         for code, payload in self.features(ctx):
             data += code
@@ -96,11 +101,28 @@ class Wavetable:
         data += body
         return data
 
+class Sample:
+    def __init__(self, data: bytes, name: str, rate: int = 26320):
+        self.data = data
+        self.name = name
+        self.rate = rate
+
+    def get_sample_data(self) -> bytes:
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as wfile:
+            wfile.setnchannels(1)
+            wfile.setsampwidth(1)  # 8-bit, which the WAV spec defines as unsigned
+            wfile.setframerate(self.rate)
+            wfile.writeframes(self.data)
+        return buffer.getvalue()
 
 def signed8(data: int) -> int:
     # reinterpret an unsigned byte as signed, like a (int8_t) cast in C
     return (data ^ 0x80) - 0x80
 
+
+BASE_FURNACE_DEFAULT_EFFECTS: set[str] = {"E580"}
+BASE_PERSISTENT_EFFECTS: set[str] = {"08", "E5"}  # Effects for de-dupeing
 
 class Chip:
     """Common interface for all the chip handlers."""
@@ -109,23 +131,21 @@ class Chip:
 
     NAME: str  # name of the chip
     INSTRUMENT_OUTPUT: bool = False    # whether the chip makes .fui files
-
     WAVETABLE_OUTPUT: bool = False     # whether the chip makes .fuw files
-    WRITTEN_WAVETABLES: bool = False   # whether the chip has already made .fuw files
-
-    BASE_FURNACE_DEFAULT_EFFECTS: list[str] = ["E580"]
+    SAMPLE_OUTPUT: bool = False    # whether the chip makes .wav files
 
     VOLUME_ZERO_IS_NOTE_OFF: bool = True  # most but not all chips
 
-    BASE_PERSISTENT_EFFECTS: set[str] = {"08", "E5"}  # Effects for de-dupeing
+    CHIP_FURNACE_DEFAULT_EFFECTS: set[str] = set() # redefine these in chip subclasses as needed
+    CHIP_PERSISTENT_EFFECTS: set[str] = set() # redefine these in chip subclasses as needed
 
     @property
-    def FURNACE_DEFAULT_EFFECTS(self) -> list[str]:
-        return self.BASE_FURNACE_DEFAULT_EFFECTS + self.CHIP_FURNACE_DEFAULT_EFFECTS
+    def FURNACE_DEFAULT_EFFECTS(self) -> set[str]:
+        return BASE_FURNACE_DEFAULT_EFFECTS | self.CHIP_FURNACE_DEFAULT_EFFECTS
 
     @property
     def PERSISTENT_EFFECTS(self) -> set[str]:
-        return self.BASE_PERSISTENT_EFFECTS | self.CHIP_PERSISTENT_EFFECTS
+        return BASE_PERSISTENT_EFFECTS | self.CHIP_PERSISTENT_EFFECTS
 
     def __init__(self, clock_speed: int, dual_chip: bool, base_channels: int = 0):
         self.CLOCK_SPEED: int = clock_speed
@@ -141,9 +161,6 @@ class Chip:
         self.effectPanL = [-1] * self.CHANNELS
         self.effectPanR = [-1] * self.CHANNELS
 
-        self.CHIP_PERSISTENT_EFFECTS = set()
-        self.CHIP_FURNACE_DEFAULT_EFFECTS = []
-
         self.lastVolume: list[int | None] = [None] * self.CHANNELS
 
         self.reported: list[set[str]] = [set() for _ in range(self.CHANNELS)]
@@ -154,6 +171,9 @@ class Chip:
 
         self.INSTRUMENT_NUMS: list[int] = [-1] * self.CHANNELS
         self.INSTRUMENT_CACHE: dict[Hashable, int] = {}
+
+        self.SAMPLE_CACHE: dict[Hashable, int] = {}
+        self.samples: list[Sample] = []
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         # TODO: There's a lot of reused code in the subclass implementations, maybe there could be a shared wrapper
@@ -279,7 +299,8 @@ class Chip:
         pass
 
     def finishUp(self, ctx: ContextManager):
-        """Call after whole VGM is parsed, for anything that needs wrapping up"""
+        """Call after whole VGM is parsed, for anything that needs wrapping up,
+        such as writing instrument or wavetable files."""
         pass
 
     def write_wavetable_files(self, wavetables: list[Wavetable], ctx: ContextManager):
@@ -299,14 +320,23 @@ class Chip:
 
         ctx.debug.write("-=- End Wavetable Info -=-\n")
 
-        self.WRITTEN_WAVETABLES = True
-
     def dualSanityCheck(self, register: int, isDualCommand: bool):
         if isDualCommand and not self.DUAL:
             raise SystemExit(
                 f"Malformed!!! {self.variantName} is not a dual chip,"
                 f"but writing to register {register:02X}."
             )
+
+    def write_sample_files(self, ctx: ContextManager):
+        ctx.debug.write("-=- Sample Info -=-\n")
+        for i, sample in enumerate(self.samples):
+            filepath = f"{ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{i:02}.wav"
+            ctx.debug.write(f"Sample {i}: {sample.name}, {len(sample.data)} bytes\n")
+            if os.path.exists(filepath):
+                os.remove(filepath)
+            with open(filepath, "wb") as wfile:
+                wfile.write(sample.get_sample_data())
+        ctx.debug.write("-=- End Sample Info -=-\n")
 
     def debugPrintCommand(self, register: int, data: int, dual: bool, ctx: ContextManager):
         if SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG:
@@ -337,14 +367,22 @@ class Chip:
                 inst = len(self.INSTRUMENT_CACHE)
                 if inst > 0xFF:
                     raise SystemExit(
-                        f"{self.variantName}: more than 256 distinct instruments, "
-                        f"which Furnace's instrument column can't address")
+                        f"{self.variantName} needs more than 256 distinct instruments, "
+                        f"which Furnace's instrument column can't address!")
                 self.INSTRUMENT_CACHE[key] = inst
                 self.write_instrument_file(inst, instrument, ctx)
             self.INSTRUMENT_NUMS[channel] = inst
             self.WRITTEN_INSTRUMENTS[channel] = True
         return self.INSTRUMENT_NUMS[channel]
+
+    def currentSample(self, key: Hashable, data: bytes, name: str) -> int:
+        number = self.SAMPLE_CACHE.get(key)
+        if number is None:
+            number = len(self.samples)
+            self.SAMPLE_CACHE[key] = number
+            self.samples.append(Sample(data, name))
+        return number
     
     def parse_data_block(self, blockType: int, payload: bytes, ctx: ContextManager):
-        """Called for every VGM data block. Chips that use one override this."""
+        """Called for every VGM data block. Chips that use data blocks can override this."""
         pass
