@@ -73,9 +73,6 @@ class FurnaceEffect:
     def value(self) -> str:
         return self.string[2:4]
 
-    def channelInRange(self, ch: int) -> bool:
-        return ch in self.validChannels # Not sure what happened here...
-
 
 class FurnaceChannel:
     def __init__(self):
