@@ -31,10 +31,6 @@ def parseArguments():
 
 
 def main():
-    # TODO: REMEMBER TO REMOVE THIS!!!!!
-    ProjectFileWriter().write()
-    return
-
     arguments = parseArguments()
 
     if arguments.samples_per_row is not None:
@@ -168,6 +164,10 @@ def main():
             print(f"  channel {ch}: {n}")
     for chip in context.chips.values():
         chip.finishUp(context)
+
+    # TODO: REMEMBER TO UPDATE THIS!!!!!
+    ProjectFileWriter(context).write()
+
     context.close()
 
 

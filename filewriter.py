@@ -17,16 +17,18 @@ class ProjectFileWriter():
 
     FILE_HEADER_SIZE = 32
 
-    def __init__(self):
+    def __init__(self, ctx: ContextManager):
         # TODO: get these from context
         self.ntsc: bool = True
         self.chips: list[int] = [0x96]
         self.channelsNum: int = 4
-        self.ordersNum: int = 1
+        self.ordersNum: int = 5
         self.instruments: list[bytearray] = []
         self.wavetables: list[bytearray] = []
         self.samples: list[bytearray] = []
-        self.effectColumnsList: list[int] = [1, 1, 1, 1]
+        self.effectColumnsList: list[int] = [2, 1, 1, 1]
+
+        self.ctx: ContextManager = ctx
 
     def makeFileHeader(self) -> bytearray:
         headerData = bytearray(b"-Furnace module-")
@@ -65,8 +67,8 @@ class ProjectFileWriter():
             if line.isBlank():
                 # write an empty row
                 # not using the "skip x rows" value for simplicity
-                # which inflates file size but come on
-                patternData += "\x00"
+                # at the slight cost of file size
+                patternData += b"\x00"
                 continue
 
             noteBit = 0b0000_0001 * (line[Cell.NOTE] is not None)
@@ -107,30 +109,39 @@ class ProjectFileWriter():
 
             if noteBit:
                 # TODO: handle this
-                patternData += "\x00"
+                patternData += b"\x00"
 
             if instBit:
                 # the rust programmer in me hates the string conversion
                 # ill figure out a better solution later
-                patternData += int(line[Cell.INSTRUMENT],
+                patternData += int(line[Cell.INSTRUMENT].string,
                                    16).to_bytes(1, LE)
             if volBit:
-                patternData += int(line[Cell.VOLUME], 16).to_bytes(1, LE)
+                patternData += int(line[Cell.VOLUME].string,
+                                   16).to_bytes(1, LE)
 
             for effect in line[Cell.EFFECT]:
-                patternData += int(effect.type()).to_bytes(1, LE)
-                patternData += int(effect.value()).to_bytes(1, LE)
+                effectType, effectValue = effect.getInts()
+                patternData += effectType.to_bytes(1, LE)
+                patternData += effectValue.to_bytes(1, LE)
 
         # indicate the end of a pattern
-        patternData += "\xff"
+        patternData += b"\xff"
 
         return patternData
 
-    def makeAllPatterns(self, ctx: ContextManager) -> bytearray:
-        allPatternsData = bytearray()
+    def makeAllPatterns(self) -> list[bytearray]:
+        allPatternsData: list[bytearray] = []
         patternsNum = 0
 
-        channels = zip(line.channels for line in ctx.lines)
+        # this is a bit hard to understand
+        # basically i'm inverting the list
+        # so channels are the outside arrays containing lines
+        # rather than the other way around
+        channels = [
+            [line[i] for line in self.ctx.lines]
+            for i in range(len(self.ctx.lines[0].channels))
+        ]
 
         for channelLines in channels:
             chunkedLines = [
@@ -139,14 +150,18 @@ class ProjectFileWriter():
             ]
 
             for i, patternLines in enumerate(chunkedLines):
+                print(patternLines)
                 patternsNum += 1
                 patternData = self.generatePatternData(patternLines)
 
-                allPatternsData += b"PATN"
-                allPatternsData += (5 + len(patternData)
-                                    ).to_bytes(4, LE)  # size
-                allPatternsData += "\x00"  # subsong (first one)
-                allPatternsData += i.to_bytes(1, LE)  # channel
+                newPattern = bytearray(b"PATN")
+                newPattern += (5 + len(patternData)
+                               ).to_bytes(4, LE)  # size
+                newPattern += b"\x00"  # subsong (first one)
+                newPattern += i.to_bytes(1, LE)  # channel
+                newPattern += patternData
+
+                allPatternsData.append((newPattern))
 
         return allPatternsData
 
@@ -156,11 +171,13 @@ class ProjectFileWriter():
         wavetablesNum = len(self.wavetables)
         samplesNum = len(self.samples)
 
-        patternCount = self.channelsNum * self.ordersNum
+        patternsNum = self.channelsNum * self.ordersNum
+        patternsData: list[bytearray] = self.makeAllPatterns()
+        print(patternsNum)
+        print(len(patternsData))
+        assert patternsNum == len(patternsData)
 
         SPEED = 1
-        # TODO: this is inaccurate!
-        PATTERN_BLOCK_SIZE = 14
 
         instDirBlock = self.makeAssetDir(instrumentsNum)
         waveDirBlock = self.makeAssetDir(wavetablesNum)
@@ -204,7 +221,7 @@ class ProjectFileWriter():
         fileData += instrumentsNum.to_bytes(2, LE)
         fileData += wavetablesNum.to_bytes(2, LE)
         fileData += samplesNum.to_bytes(2, LE)
-        fileData += patternCount.to_bytes(4, LE)
+        fileData += patternsNum.to_bytes(4, LE)
 
         # list of chips
         # need to write 32 bytes, no matter how many chips
@@ -251,9 +268,9 @@ class ProjectFileWriter():
             pass
 
         # pointers to patterns
-        for i in range(patternCount):
+        for i in range(patternsNum):
             fileData += (assetPointerOffset).to_bytes(4, LE)
-            assetPointerOffset += PATTERN_BLOCK_SIZE
+            assetPointerOffset += len(patternsData[i])
 
         # specify pattern names
         # we name each one same as its order
@@ -365,6 +382,10 @@ class ProjectFileWriter():
         fileData += self.makeAssetDir(instrumentsNum)
         fileData += self.makeAssetDir(wavetablesNum)
         fileData += self.makeAssetDir(samplesNum)
+
+        # PATTERNS
+        for pattern in patternsData:
+            fileData += pattern
 
         print(fileData)
         print(len(fileData))

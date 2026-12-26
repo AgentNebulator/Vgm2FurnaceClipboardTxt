@@ -81,11 +81,18 @@ class FurnaceInstrument(FurnaceCell):
         assert re.fullmatch("[0-9A-F]{2}", string)
         super().__init__(string)
 
+    # TODO: figure out a non string conversion solution for these
+    def getInt(self) -> int:
+        return int(self.string, 16)
+
 
 class FurnaceVolume(FurnaceCell):
     def __init__(self, string: str):
         assert re.fullmatch("[0-9A-F]{2}", string)
         super().__init__(string)
+
+    def getInt(self) -> int:
+        return int(self.string, 16)
 
 
 class FurnaceEffect():
@@ -104,10 +111,17 @@ class FurnaceEffect():
         # TODO: This and value() don't work properly for wideParameter effects like 3XXX. Perhaps
         #  this class could be refactored to take wideParameter and type and value as constructor
         #  args? I don't think there's any bugs as is but it isn't really logical.
+        #
+        # Fair but note that internally in a .fur the type of 3XXX is stored as 3X XX,
+        # same as any other effect, so need to account for that in getInts. -agent
+
         return self.string[0:2]
 
     def value(self) -> str:
         return self.string[2:4]
+
+    def getInts(self) -> (int, int):
+        return (int(self.type(), 16), int(self.value(), 16))
 
 
 class FurnaceChannel:
