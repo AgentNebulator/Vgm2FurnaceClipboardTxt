@@ -54,6 +54,8 @@ def formatEffect(effectName: int, effectParameter: int, wideParameter=False):
 
 
 # superclass for polymorphism
+
+
 class FurnaceCell():
     def __init__(self, string: str):
         self.string: str = string
@@ -96,13 +98,16 @@ class FurnaceEffect():
         return self.string == other.string
 
     def type(self) -> str:
+        # TODO: This and value() don't work properly for wideParameter effects like 3XXX. Perhaps
+        #  this class could be refactored to take wideParameter and type and value as constructor
+        #  args? I don't think there's any bugs as is but it isn't really logical.
         return self.string[0:2]
 
     def value(self) -> str:
         return self.string[2:4]
 
 
-class FurnaceChannel():
+class FurnaceChannel:
     def __init__(self):
         self.note: FurnaceNote | None = None
         self.instrument: FurnaceInstrument | None = None
@@ -133,7 +138,7 @@ class FurnaceChannel():
                 self.volume = new
             case Cell.EFFECT:
                 raise SystemExit(
-                    "Attempted to overwrite list of effects. Use addEffect."
+                    "Attempted to overwrite list of effects. Use addEffect instead!"
                 )
 
     def __getitem__(self, key: Cell) -> FurnaceCell | list[FurnaceEffect] | None:
@@ -143,27 +148,30 @@ class FurnaceChannel():
         self.set(key, new)
 
     def isBlank(self) -> bool:
-        return (
-            self.note is None
-            and self.instrument is None
-            and self.volume is None
-            and len(self.effects) == 0
-        )
+        return isBlank(self.note) and isBlank(self.instrument) and isBlank(self.volume) and not self.effects
 
 
-class FurnaceLine():
+class FurnaceLine:
     def __init__(self, channels: int):
         assert channels > 0
         self.channels: list[FurnaceChannel] = [
             FurnaceChannel() for _ in range(channels)]
 
-    def __getitem__(self, key) -> dict[Cell, None]:
+    def __getitem__(self, key: int) -> FurnaceChannel:
         return self.channels[key]
 
-    def __setitem__(self, key, new):
+    def __setitem__(self, key: int, new: FurnaceChannel):
         self.channels[key] = new
 
+    def get(self, ch: int, cell: Cell) -> str:
+        # Don't use this for effects
+        assert cell is not Cell.EFFECT, "use getEffects instead!"
+        myCell = self[ch][cell]
+        assert isinstance(myCell, str)
+        return myCell
+
     def getStringOf(self, ch: int, cell: Cell) -> FurnaceCell | None:
+        assert cell is not Cell.EFFECT, "use getEffectStrings instead!"
         match cell:
             case Cell.NOTE:
                 return self[ch].note or BLANK_NOTE
@@ -171,15 +179,12 @@ class FurnaceLine():
                 return self[ch].instrument or BLANK_INSTRUMENT
             case Cell.VOLUME:
                 self[ch].volume or BLANK_VOLUME
-            case Cell.EFFECT:
-                raise SystemExit(
-                    "Don't use getStringOf for effects, use getEffectStrings."
-                )
+
+    def getEffects(self, ch: int) -> list[FurnaceEffect]:
+        return self[ch].effects
 
     def getEffectStrings(self, ch: int) -> list[str]:
-        effectsChannel = self.channels[ch][Cell.EFFECT]
-        assert isinstance(effectsChannel, list)
-        return [e.string for e in effectsChannel]
+        return [e.string for e in self.getEffects(ch)]
 
     def set(self, ch: int, cell: Cell, newCellValue: FurnaceCell):
         """Please use this method instead of setting properties directly."""
@@ -192,20 +197,21 @@ class FurnaceLine():
 
     def effectTypeExistsInRow(self, ch: int, effect: FurnaceEffect) -> int:
         effectsChannel = self[ch][Cell.EFFECT]
+        assert isinstance(effectsChannel, list)
         effectType = effect.type()
         for slot, existing in enumerate(effectsChannel):
             if effectType == existing.type():
                 return slot
         return -1
 
-    def removeEffectSlot(self, ch: int, slot: int):
+    def removeEffectSlot(self, ch: int, slot: int) -> FurnaceEffect:
         # Find an effect and remove it.
-        effectsChannel = self.getEffectStrings(ch)
-        effectsChannel.pop(slot)
+        return self.getEffects(ch).pop(slot)
 
     def addEffect(self, ch: int, newEffect: FurnaceEffect) -> bool:
         # Effects can accumulate so column count gets decided at runtime.
         effectsChannel = self[ch][Cell.EFFECT]
+        assert isinstance(effectsChannel, list)
 
         slot = self.effectTypeExistsInRow(ch, newEffect)
         if any([existingEffect == newEffect for existingEffect in effectsChannel]):
@@ -241,11 +247,10 @@ class FurnaceLine():
         return all(channel.isBlank() for channel in self.channels)
 
     def effectCounts(self) -> list[int]:
-        return [len(self[i][Cell.EFFECT]) for i in range(len(self.channels))]
+        return [len(self.getEffects(i)) for i in range(len(self.channels))]
 
 
 def hzToNoteName(hz) -> tuple[str, int]:
-    # TODO: bruh this totally throws out the fine pitch, we gotta add that somewhere
     if hz > 0:
         # semitones relative to A4
         exactSemitones = 12 * (math.log(hz / 440) / math.log(2))

@@ -8,6 +8,7 @@ from chips.wswan import WSwan
 from chips.vsu import VSU
 from chips.k051649 import K051649
 from chips.mikey import Mikey
+from chips.es5503 import ES5503
 
 CHIP_CLASSES: dict[str, type[Chip]] = {
     cls.NAME: cls for cls in (
@@ -19,6 +20,7 @@ CHIP_CLASSES: dict[str, type[Chip]] = {
       AY8910,
       WSwan,
       K051649,
-      Mikey
+      Mikey,
+      ES5503
     )
 }

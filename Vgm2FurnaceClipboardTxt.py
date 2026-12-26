@@ -50,13 +50,13 @@ def main():
             f" (input was {SAMPLES_PER_ROW}) "
         )
 
-    debug: bool = arguments.debug
+    debugOn: bool = arguments.debug
     preferFiles: bool = arguments.prefer_files
 
     inputPath = arguments.input
     outputPath: str = arguments.output or (inputPath + ".txt")
     debugPath: str = os.path.splitext(outputPath)[0] + "_debug.txt"
-    if not debug:
+    if not debugOn:
         debugPath = ""
 
     instDir: str = os.path.splitext(outputPath)[0] + "_instruments"
@@ -83,8 +83,6 @@ def main():
     nextRowSample: int = SAMPLES_PER_ROW
 
     while True:
-        #  TODO: ext 3ch mode should now be viable on YM2203.
-
         commandBytes: bytes = context.input.read(1)
 
         if commandBytes == b"":  # If the file ended, we're done.
@@ -100,19 +98,16 @@ def main():
             break
         elif command == 0x67:
             # data block: 0x67 0x66 tt ss ss ss ss (payload)
-            # Basically we can't handle this rn so skipping sorry
-            context.input.read(2)
+            context.input.read(1)  # 0x66 compatibility byte
+            blockType = context.input.read(1)[0]
             blockSize = int.from_bytes(context.input.read(4), "little")
-            remaining = blockSize
-            while remaining > 0:
-                # Make sure the block size isn't corrupt.
-                chunk = context.input.read(min(remaining, 1 << 20))
-                if not chunk:
-                    raise SystemExit(
-                        f"Corrupt data block: it claims {blockSize:,} "
-                        "bytes but the file ends first."
-                    )
-                remaining -= len(chunk)
+            payload = context.input.read(blockSize)
+            if len(payload) < blockSize:
+                raise SystemExit(
+                    f"Corrupt data block: it claims {blockSize:,} bytes "
+                    "but the file ends first.")
+            for chip in context.chips.values():
+                chip.parse_data_block(blockType, payload, context)
             operands = b""
         else:
             operands = context.input.read(vgmOperandCount(command))

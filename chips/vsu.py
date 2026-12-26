@@ -1,8 +1,7 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
-from math import log2
 from chips.base import Chip, bit, Wavetable
-from furnacehelper import NOTE_NAMES, hzToNoteName
+from furnacehelper import hzToNoteName
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
@@ -20,9 +19,11 @@ class VSU(Chip):
 
     WAVETABLE_OUTPUT = True
 
+    CHIP_PERSISTENT_EFFECTS = {"10", "11", "12", "13", "15", "EA"}  # waveform, noise length, mod waveform
+    CHIP_FURNACE_DEFAULT_EFFECTS = {"08FF", "1100", "1200"}  # center panning full volume, noise mode off
 
     def __init__(self, clockSpeed: int, dualChip: bool):
-        super().__init__(clockSpeed, 6, dualChip)
+        super().__init__(clockSpeed, dualChip, 6)
 
         self.frequency: list[int] = [0] * self.CHANNELS
         self.intervalControl: list[int] = [0] * self.CHANNELS
@@ -45,9 +46,6 @@ class VSU(Chip):
         self.keyedOnThisRow: list[bool] = [False] * self.CHANNELS
 
         self.modWavePending = False
-
-        self.CHIP_PERSISTENT_EFFECTS = {"10", "11", "12", "13", "15", "EA"}  # waveform, noise length, mod waveform
-        self.CHIP_FURNACE_DEFAULT_EFFECTS = ["08FF", "1100", "1200"]  # center panning full volume, noise mode off
 
         if self.CLOCK_SPEED != VSU_FURNACE_CLOCK:
             print(

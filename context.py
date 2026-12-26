@@ -1,9 +1,10 @@
 import os
+from typing import TextIO
 
 from chips import CHIP_CLASSES
 from chips.base import Chip
 from vgmtables import VGM_TO_FURNACE, CHIP_CLOCKS
-from furnacehelper import CLIPBOARD_STRING, patternHeader, FurnaceEffect, FurnaceLine, Cell, FurnaceCell isBlank, PATTERN_SIZE
+from furnacehelper import CLIPBOARD_STRING, patternHeader, FurnaceEffect, FurnaceLine, Cell, FurnaceCell, isBlank, PATTERN_SIZE
 
 try:
     import gzip
@@ -11,7 +12,7 @@ except ImportError:
     gzip = None
 
 
-class ContextManager():
+class ContextManager:
     def __init__(self, inputPath: str, outputPath: str, debugPath: str, instDir: str, preferFiles: bool):
         self.song_name = os.path.splitext(os.path.split(inputPath)[1])[0]
 
@@ -30,12 +31,9 @@ class ContextManager():
         else:
             self.input = open(inputPath, "rb")
 
-        self.output = open(outputPath, "w")
-        self.debug = (
-            open(debugPath, "w")
-            if debugPath
-            else open(os.devnull, "w")
-        )
+        self.output: TextIO = open(outputPath, "w")
+        self.debug: TextIO = open(
+            debugPath, "w") if debugPath else open(os.devnull, "w")
 
         # the chips will handle this
         self.instrument_dir = instDir
@@ -89,9 +87,13 @@ class ContextManager():
                     f"It looks like {chip.variantName} is a dual-chip! "
                     f"Support is preliminary, so there might be bugs."
                 )
-            if chip.INSTRUMENT_OUTPUT or chip.WAVETABLE_OUTPUT:
-                print(
-                    "Instruments or wavetables need to be generated. Load them into your Furnace file when you make the rip.")
+            kindsOfFileOutput = [name for flag, name in (
+                (chip.INSTRUMENT_OUTPUT, "instruments"),
+                (chip.WAVETABLE_OUTPUT, "wavetables"),
+                (chip.SAMPLE_OUTPUT, "samples")) if flag]
+            if kindsOfFileOutput:
+                print(f"{chip.variantName} {' and '.join(kindsOfFileOutput)} may need to be generated. "
+                      "Load them into your Furnace file by filename order when you make the rip.")
                 if not os.path.exists(instDir):
                     os.mkdir(instDir)
 
@@ -141,7 +143,7 @@ class ContextManager():
             self.currentLine.addEffect(index, value)
             return
 
-        oldValue = self.currentLine.getStringOf(index, cell) or ""
+        oldValue = self.currentLine.getStringOf(index, cell)
 
         if oldValue != value.string and not isBlank(oldValue):
             self.collisions[cell] += 1
@@ -170,7 +172,7 @@ class ContextManager():
                 effectColumns[channel] = max(effectColumns[channel], count)
         if max(effectColumns) > 8:
             print(f"WARNING: {max(effectColumns)} effect columns needed, "
-                  f"but Furnace allows 8. Extra effects will be dropped.")
+                  f"but Furnace allows only 8. Extra effects will be dropped.")
         effectColumns = [min(c, 8)
                          for c in effectColumns]  # drop extra columns
         for rowIndex, line in enumerate(self.lines):
@@ -199,11 +201,13 @@ class ContextManager():
         """On the first row, an effect whose net value equals Furnace's
         post-reset state gives us nothing and just takes up column space."""
         for (column, _), default in self.defaultEffects.items():
-            effects = line.getEffectStrings(column)
-            if default in effects:
-                effects.remove(default)
-                self.debug.write(f"Stripped default {
-                                 default} from ch{column} on row 0\n")
+            effects = line.getEffects(column)
+            for effect in effects:
+                if effect.string == default:
+                    effects.remove(effect)
+                    self.debug.write(f"Stripped default {
+                                     default} from ch{column} on row 0\n")
+                    break
 
     def close(self):
         self.input.close()
@@ -247,8 +251,13 @@ def generateChannels(rawClocks: dict[str, int]) -> tuple[dict[tuple[str, int], i
 
         furnaceChipInfo = VGM_TO_FURNACE.get(chipName)
         if furnaceChipInfo is None:
-            print(f"{chipName} is not supported by Furnace! It will be skipped.")
-            continue  # Furnace has no equivalent; it gets no columns
+            if chipName == "ES5503":
+                print(f"{chipName} is not supported by Furnace, but it is supported by the fork Furnace-B. "
+                      f"See the README for a link to Furnace-B!")
+                furnaceChipInfo = ("ES5503", 0xd2, 32)
+            else:
+                print(f"{chipName} is not supported by Furnace! It will be skipped.")
+                continue  # Furnace has no equivalent; it gets no columns
 
         furnaceEnum, furnaceId, channelCount = furnaceChipInfo
         if rawClocks[chipName] & 0x40000000:  # bit 30 marks a dual chip

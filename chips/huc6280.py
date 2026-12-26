@@ -7,7 +7,7 @@ if TYPE_CHECKING:
     # jank way to avoid circular dependency
     from context import ContextManager
 
-def hucHz(frequency, clock):
+def hucHz(frequency, clock) -> float:
     if frequency == 0:
         frequency = 0x1000
 
@@ -53,8 +53,11 @@ class HuC6280(Chip):
     VOLUME_ZERO_IS_NOTE_OFF = False # bit 7 of 0x04 is the real key-off
     WAVETABLE_OUTPUT = True
 
+    CHIP_PERSISTENT_EFFECTS = {"10", "11", "12", "13", "17", "EA"}
+    CHIP_FURNACE_DEFAULT_EFFECTS = {"08FF", "1100"}  # center panning full volume, noise mode off
+
     def __init__(self, clockSpeed: int, dualChip: bool):
-        super().__init__(clockSpeed, 6, dualChip)
+        super().__init__(clockSpeed, dualChip, 6)
 
         self.channelSelect: int = 0
         self.balance = 0 # global balance
@@ -64,9 +67,6 @@ class HuC6280(Chip):
 
         self.wavetables: dict[tuple[int, ...], int] = {}
         self.myChannels: list[Channel] = [Channel(i) for i in range(self.CHANNELS)]
-
-        self.CHIP_PERSISTENT_EFFECTS = {"10", "11", "12", "13", "17", "EA"}
-        self.CHIP_FURNACE_DEFAULT_EFFECTS = ["08FF", "1100"]  # center panning full volume, noise mode off
 
         self.was_global_balance_set = False
 
@@ -92,8 +92,8 @@ class HuC6280(Chip):
                 # global balance
                 self.balance = data
                 if data != 0xFF:
-                    print(f"Warning: Furnace doesn't support {self.variantName} global balance settings,"
-                          f"other than the default 0xFF.")
+                    self.reportOnce(0, "PCEGlobalBalance",f"Warning: Furnace doesn't support {self.variantName} global balance settings"
+                          f"other than the default 0xFF.", ctx)
                 self.was_global_balance_set = True
             case 0x02:
                 # channel frequency (LSB)
@@ -144,6 +144,7 @@ class HuC6280(Chip):
                         # TODO: write waveform effect 10xx
                     case 0x40: # Direct D/A
                         selectedChannel.dda = data & 0x1F
+                        # TODO: implement samples, we can totally do this now
                         ctx.debug.write(f"Samples are unsupported, sorry! Do this part of the rip in your DAW.")
                     case _:
                         ctx.debug.write(f"Warning, weird path within {register:02X}")
@@ -170,13 +171,13 @@ class HuC6280(Chip):
             case _:
                 self.reportUnknownRegister(register, data, ctx)
 
-    def getNoteName(self, channel: Channel) -> (str | None, int | None):
+    def getNoteName(self, channel: Channel) -> tuple[str | None, int | None]:
         # note that this channel would produce or None if none
         if channel.ORDER >= 4 and bit(channel.noiseControl, 7):
-            return (NOTE_NAMES[noiseNoteIndex(channel.noiseControl)], None)
+            return NOTE_NAMES[noiseNoteIndex(channel.noiseControl)], None
         hz = hucHz(channel.frequency, self.CLOCK_SPEED)
         if hz <= 0:
-            return (None, None)
+            return None, None
         return hzToNoteName(hz)
 
     def writeLevels(self, channel: Channel, ctx: ContextManager):

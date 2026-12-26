@@ -9,8 +9,6 @@ if TYPE_CHECKING:
 
 SCC_DIVIDER = 16    # Furnace's CHIP_DIVIDER. MAME uses 32
 
-
-
 class Channel:
     def __init__(self):
         self.frequency = 0 # frequency;
@@ -22,7 +20,7 @@ class Channel:
         # - sample (latched sample data)
         # - clock (internal clock)
         # - counter (address counter for wavetable)
-    def note(self, clock) -> (str | None, int | None):
+    def note(self, clock) -> tuple[str | None, int | None]:
         # "result: (input clock / (chip divider * (frequency + 1)))"
         if self.frequency < 9:
             # "channel is halted for freq < 9"
@@ -41,10 +39,10 @@ class K051649(Chip):
     VOLUME_ZERO_IS_NOTE_OFF = False  # key off is a separate thing
     WAVETABLE_OUTPUT = True
 
-
+    CHIP_PERSISTENT_EFFECTS = {"10"}
 
     def __init__(self, clockSpeed: int, dualChip: bool):
-        super().__init__(clockSpeed, 5, dualChip)
+        super().__init__(clockSpeed, dualChip, 5)
 
         self.m_channel_list = [Channel() for _ in range(self.CHANNELS)] # channels
         self.m_test = [0] * (1 + dualChip)  # test pin (idk how relevant but including anyway)
@@ -54,8 +52,6 @@ class K051649(Chip):
         self.lastNote: list[str | None] = [None] * self.CHANNELS  # last note that was played
         self.lastKey = [False] * self.CHANNELS  # previous keyOn/keyOff state.
         self.keyedOnThisRow = [False] * self.CHANNELS # whether a keyOn event happened this row at all
-
-        self.CHIP_PERSISTENT_EFFECTS = {"10"}
 
     def configureFromHeader(self, headers: bytes):
         clock = int.from_bytes(headers[0x9C:0xA0], "little")

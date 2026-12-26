@@ -3,8 +3,7 @@ from __future__ import annotations
 import enum
 from typing import TYPE_CHECKING
 from chips.base import Chip, bit
-from furnacehelper import NOTE_NAMES, hzToNoteName
-from math import log2
+from furnacehelper import hzToNoteName
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
@@ -69,10 +68,11 @@ def getShapeRegister(channel: int) -> int:
 class AY8910(Chip):
     NAME = "AY8910" # aka AY-3-8910, AY-3-8912, etc.
 
-    def __init__(self, clockSpeed: int, dualChip: bool):
-        super().__init__(clockSpeed, 3, dualChip)
+    CHIP_PERSISTENT_EFFECTS = {"12", "20", "21", "22", "23", "24"}
+    CHIP_FURNACE_DEFAULT_EFFECTS = {"1200", "2000", "2100", "2200", "2300", "2400"}
 
-        # TODO: give some indication to the user that "Microchip AY8930" is a separate chip in Furnace
+    def __init__(self, clockSpeed: int, dualChip: bool):
+        super().__init__(clockSpeed, dualChip, 3)
 
         self.m_regs = [0] * 32
         self.m_mode = 0
@@ -84,8 +84,6 @@ class AY8910(Chip):
         self.lastNote: list[str | None] = [None] * self.CHANNELS
         self.lastShape: list[int | None] = [None] * self.CHANNELS
 
-        self.CHIP_PERSISTENT_EFFECTS = {"12", "20", "21", "22", "23", "24"}
-        self.CHIP_FURNACE_DEFAULT_EFFECTS = ["1200", "2000", "2100", "2200", "2300", "2400"]
 
     def hasInternalDivider(self) -> bool:
         return bool(self.m_feature & CONFIG_T.PSG_HAS_INTERNAL_DIVIDER)
@@ -100,6 +98,9 @@ class AY8910(Chip):
         self.m_feature = AY_FEATURES.get(chipType, 0)
         self.clkSel = bool(headers[0x79] & 0x10)  # YM2149 pin 26
         self.variantName = AY_VARIANTS.get(chipType, self.NAME)
+        if self.variantName == "AY8930":
+            print("FYI: 'Microchip AY8930' is a separate chip from AY-3-8910 in Furnace!")
+            # This can be removed when we implement the fur writer
 
     def chipDivider(self) -> int:
         divided = self.hasInternalDivider() or (self.hasClockSelectPin() and self.clkSel)
