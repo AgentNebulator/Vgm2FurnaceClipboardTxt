@@ -14,7 +14,7 @@ class ProjectFileWriter():
     # source https://github.com/tildearrow/furnace/blob/master/papers/format.md
     # and manually analyzing a project file i made
     # having to use mostly the old formats here for compatibility with non-dev version
-    #
+
     FILE_HEADER_SIZE = 32
 
     def __init__(self):

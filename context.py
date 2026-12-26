@@ -143,7 +143,7 @@ class ContextManager:
             self.currentLine.addEffect(index, value)
             return
 
-        oldValue = self.currentLine.getStringOf(index, cell)
+        oldValue = self.currentLine.get(index, cell)
 
         if oldValue != value.string and not isBlank(oldValue):
             self.collisions[cell] += 1

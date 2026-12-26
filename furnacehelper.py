@@ -31,10 +31,6 @@ BLANK_VOLUME = ".."
 BLANK_EFFECT = "...."
 
 
-def isBlank(string: str) -> bool:
-    return all([c == '.' for c in string])
-
-
 class Cell(StrEnum):
     """Which field to write"""
     NOTE = auto()
@@ -64,13 +60,20 @@ class FurnaceCell():
         return self.string == other.string
 
 
+def isBlank(value: FurnaceCell | None) -> bool:
+    if value is None:
+        return True
+    else:
+        return all([c == '.' for c in value.string])
+
+
 class FurnaceNote(FurnaceCell):
-    def __init__(self, string: str, hz: int):
+    def __init__(self, string: str, hz: float | None):
         # could make a regex for this one too but im not gonna bother rn
         assert len(string) == 3
         super().__init__(string)
 
-        self.hz: int = hz
+        self.hz: float | None = hz
 
 
 class FurnaceInstrument(FurnaceCell):
@@ -128,13 +131,13 @@ class FurnaceChannel:
     def set(self, cell: Cell, new: FurnaceCell | None):
         match cell:
             case Cell.NOTE:
-                assert len(new) == 3
+                assert len(new.string) == 3
                 self.note = new
             case Cell.INSTRUMENT:
-                assert len(new) == 2
+                assert len(new.string) == 2
                 self.instrument = new
             case Cell.VOLUME:
-                assert len(new) == 2
+                assert len(new.string) == 2
                 self.volume = new
             case Cell.EFFECT:
                 raise SystemExit(
@@ -148,7 +151,12 @@ class FurnaceChannel:
         self.set(key, new)
 
     def isBlank(self) -> bool:
-        return isBlank(self.note) and isBlank(self.instrument) and isBlank(self.volume) and not self.effects
+        return (
+            isBlank(self.note)
+            and isBlank(self.instrument)
+            and isBlank(self.volume)
+            and not self.effects
+        )
 
 
 class FurnaceLine:
@@ -163,22 +171,37 @@ class FurnaceLine:
     def __setitem__(self, key: int, new: FurnaceChannel):
         self.channels[key] = new
 
-    def get(self, ch: int, cell: Cell) -> str:
-        # Don't use this for effects
+    def get(self, ch: int, cell: Cell) -> FurnaceCell | None:
+        # You shouldn't need this method most of the time
+        # since the string one returns defaults
+        # Especially don't use this for effects
         assert cell is not Cell.EFFECT, "use getEffects instead!"
         myCell = self[ch][cell]
-        assert isinstance(myCell, str)
+        assert isinstance(myCell, FurnaceCell) or myCell is None
         return myCell
 
-    def getStringOf(self, ch: int, cell: Cell) -> FurnaceCell | None:
+    def getStringOf(self, ch: int, cell: Cell) -> str:
         assert cell is not Cell.EFFECT, "use getEffectStrings instead!"
+        channel = self[ch]
         match cell:
             case Cell.NOTE:
-                return self[ch].note or BLANK_NOTE
+                return (
+                    channel.note.string
+                    if channel.note is not None
+                    else BLANK_NOTE
+                )
             case Cell.INSTRUMENT:
-                return self[ch].instrument or BLANK_INSTRUMENT
+                return (
+                    channel.instrument.string
+                    if channel.instrument is not None
+                    else BLANK_INSTRUMENT
+                )
             case Cell.VOLUME:
-                self[ch].volume or BLANK_VOLUME
+                return (
+                    channel.volume.string
+                    if channel.volume is not None
+                    else BLANK_VOLUME
+                )
 
     def getEffects(self, ch: int) -> list[FurnaceEffect]:
         return self[ch].effects

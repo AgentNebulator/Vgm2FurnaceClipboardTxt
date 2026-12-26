@@ -1,6 +1,8 @@
 from __future__ import annotations
 import os
-from furnacehelper import hzToNoteName, Cell, formatEffect, DIV_ENGINE_VERSION, isBlank, FurnaceNote, FurnaceInstrument, FurnaceVolume, FurnaceEffect
+import io
+import wave
+from furnacehelper import hzToNoteName, Cell, formatEffect, DIV_ENGINE_VERSION, isBlank, FurnaceCell, FurnaceNote, FurnaceInstrument, FurnaceVolume, FurnaceEffect
 from typing import TYPE_CHECKING, Sequence
 from collections.abc import Hashable
 
@@ -200,19 +202,20 @@ class Chip:
         dualChannels = self.BASE_CHANNELS * dual
         return [c for c in range(dualChannels, self.BASE_CHANNELS+dualChannels)]
 
-    def write(self, channel: int, cell: Cell, string: str, ctx: ContextManager, hz: int = 0):
-        match cell:
-            case Cell.NOTE:
-                cellClass =
+    def write(self, channel: int, cell: Cell, cellValue: FurnaceCell, ctx: ContextManager):
+        ctx.writeCell((self.NAME, channel), cell, cellValue)
 
-        ctx.writeCell((self.NAME, channel), cell, string)
-
-    def writeNote(self, channel: int, noteName: str, ctx: ContextManager, instrument=-1):
+    def writeNote(
+            self, channel: int, noteName: str, ctx: ContextManager,
+            instrument=-1, hz: float | None = None
+    ):
+        noteClass = FurnaceNote(noteName, hz=hz)
         # Writes a note manually
-        self.write(channel, Cell.NOTE, f"{noteName}", ctx)
+        self.write(channel, Cell.NOTE, noteClass, ctx)
         if instrument >= 0:
             # Could possibly put the instrument part into a different function, not sure if needed.
-            self.write(channel, Cell.INSTRUMENT, f"{instrument:02X}", ctx)
+            instrumentClass = FurnaceInstrument(f"{instrument:02X}")
+            self.write(channel, Cell.INSTRUMENT, instrumentClass, ctx)
 
     def applyDetune(self, channel: int, detune: int | None, ctx: ContextManager):
         if detune is None:
@@ -222,30 +225,24 @@ class Chip:
         ctx.debug.write(f"Warning: discarded {self.variantName} detune E5{
             detune:02X} on channel {channel} because detune isn't implemented!\n")
 
-        # self.write(channel, "effect", f"E5{detune:02X}", ctx)
+        # effectClass = FurnaceEffect(f"E5{detune:02X}")
+        # self.write(channel, "effect", effectClass, ctx)
 
     def writeNoteFromHz(self, channel: int, hz: float, ctx: ContextManager, instrument=-1):
         noteName, detune = hzToNoteName(hz)
         # Writes note plus instrument. Maybe change this logic later...
-        self.writeNote(channel, noteName, ctx, instrument)
+        self.writeNote(channel, noteName, ctx, instrument, hz=hz)
         self.applyDetune(channel, detune, ctx)
-
-        # TODO: was working on writing a note from hz!
-        # covered here https://github.com/tildearrow/furnace/blob/13ca531e0fedb64edf724f6887c0761591f8e31d/src/engine/fileOps/fur.cpp#L1994
-        # unclear exactly how it works? maybe parse a file and edit it to test
-        # either way str writes have been updated we now support hz directly
-        # so uh you can fix this function to write hz and then finish note in filewriter.py
 
     def writeNoteOff(self, channel: int, ctx: ContextManager):
         prev_collisions = ctx.collisions[Cell.NOTE]
         self.write(channel, Cell.NOTE, "OFF", ctx)
 
-        # TODO bad janky hack to prevent note off from inflating collision count
+        # TODO: bad janky hack to prevent note off from inflating collision count
         if ctx.collisions[Cell.NOTE] != prev_collisions:
             ctx.collisions[Cell.NOTE] -= 1
 
     def writeVolume(self, channel: int, volume: int, ctx: ContextManager, force: bool = False):
-
         if not force and volume == self.lastVolume[channel]:
             return
         self.lastVolume[channel] = volume
@@ -264,7 +261,8 @@ class Chip:
         #     if currentNote is None or isBlank(currentNote):
         #         self.writeNoteOff(channel, ctx)
 
-        self.write(channel, Cell.VOLUME, f"{volume:02X}", ctx)
+        volumeClass = FurnaceVolume(f"{volume:02X}")
+        self.write(channel, Cell.VOLUME, volumeClass, ctx)
 
     def writeEffect(self, channel: int, effectName: int, effectParameter: int, ctx: ContextManager, wideParameter=False) -> bool:
         # Places an effect in a slot
@@ -277,7 +275,8 @@ class Chip:
 
         value = formatEffect(effectName, effectParameter,
                              wideParameter=wideParameter)
-        self.write(channel, Cell.EFFECT, value, ctx)
+        effectClass = FurnaceEffect(value)
+        self.write(channel, Cell.EFFECT, effectClass, ctx)
         return True
 
     def place_effect(self, channelRange: Sequence[int], effectName: int, effectParameter: int, ctx: ContextManager, wideParameter=False) -> bool:
