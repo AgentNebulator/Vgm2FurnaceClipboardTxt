@@ -295,8 +295,14 @@ class WSwan(Chip):
         data = bytes(self.pcmBuffer)
         self.pcmIndex = self.currentSample(
             data, data, f"{self.NAME} pcm {len(self.samples):02}", rate)
+        # Each burst is a different sample, so clear the latch in
+        # currentInstrument that otherwise pins the channel to its first one.
+        self.WRITTEN_INSTRUMENTS[1] = False
+        instrument = self.currentInstrument(
+            1, SampleInstrument(self.pcmIndex), ctx)
+
         row = self.pcmNoteRow
-        self.writeNote(1, PCM_REFERENCE_NOTE, ctx, self.pcmIndex,
+        self.writeNote(1, PCM_REFERENCE_NOTE, ctx, instrument,
                        ctx.lines[row] if row < len(ctx.lines) else None)
         self.lastNote[1] = PCM_REFERENCE_NOTE
         ctx.debug.write(f"{self.variantName} Flushed PCM sample {self.pcmIndex}: "
