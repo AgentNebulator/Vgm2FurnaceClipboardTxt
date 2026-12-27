@@ -1,11 +1,14 @@
 import struct
 import math
 from typing import TYPE_CHECKING
-from furnacehelper import PROJECT_FILE_FORMAT_VER, PATTERN_SIZE, FurnaceLine, FurnaceChannel, Cell
+from furnacehelper import PROJECT_FILE_FORMAT_VER, PATTERN_SIZE, CHROMATIC_SCALE, FurnaceLine, FurnaceChannel, Cell
 
 # specify little-endianness
 # need this a LOT in here especially
 LE = "little"
+
+# the note int corresponding to C-0
+NOTE_OFFSET = 59
 
 if TYPE_CHECKING:
     from context import ContextManager
@@ -115,8 +118,9 @@ class ProjectFileWriter():
                 patternData += hiExtBits.to_bytes(1, LE)
 
             if noteBit:
-                # TODO: handle this
-                patternData += b"\x75"
+                # TODO: we should do something with raw frequency mode maybe
+                patternData += getIntOfNoteName(
+                    line[Cell.NOTE].string).to_bytes(1, LE)
 
             if instBit:
                 patternData += line[Cell.INSTRUMENT].getInt().to_bytes(1, LE)
@@ -435,6 +439,17 @@ class ProjectFileWriter():
 
         with open(self.furPath, 'wb') as outputFile:
             outputFile.write(fileData)
+
+
+def getIntOfNoteName(name: str) -> int:
+    # note below C-0, not supported at the minute
+    if name[0].islower():
+        return NOTE_OFFSET
+
+    octave = int(name[2])
+    note = CHROMATIC_SCALE.index(name[0:2])
+
+    return NOTE_OFFSET + (octave * 12) + note
 
 
 def makeFurFile(effectColumns: list[int], ctx: ContextManager):

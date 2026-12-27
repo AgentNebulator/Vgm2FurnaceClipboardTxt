@@ -54,7 +54,7 @@ class ContextManager:
         self.instrument_dir = instDir
         self.prefer_files = preferFiles
 
-        # filewriter.py needs these
+        # furwriter.py needs these
         self.furFilePath = furFilePath
         self.pal = isPal
 
