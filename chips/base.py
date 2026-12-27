@@ -1,8 +1,6 @@
 from __future__ import annotations
 import os
-import io
-import wave
-from furnacehelper import hzToNoteName, Cell, formatEffect, DIV_ENGINE_VERSION, isBlank, FurnaceCell, FurnaceNote, FurnaceInstrument, FurnaceVolume, FurnaceEffect
+from furnacehelper import hzToNoteName, Cell, formatEffect, FurnaceCell, FurnaceNote, FurnaceInstrument, FurnaceVolume, FurnaceEffect
 from furnacefiles import Sample, Instrument, Wavetable
 from typing import TYPE_CHECKING, Sequence
 from collections.abc import Hashable
@@ -240,16 +238,18 @@ class Chip:
     def write_instrument_file(self, inst: int, instrument: Instrument, ctx: ContextManager):
         ctx.debug.write(f"-=- Instrument {inst} -=-\n\n")
 
-        filepath = f"{
-            ctx.instrument_dir}/{ctx.song_name} - {self.variantName}_{inst:02}.fui"
-        fileData = instrument.get_instrument_data(ctx, file=True)
+        # asset file writing behavior
+        if ctx.legacy:
+            filepath = f"{
+                ctx.assetDir}/{ctx.song_name} - {self.variantName}_{inst:02}.fui"
+            fileData = instrument.get_instrument_data(ctx, file=True)
 
-        # overwrite previous files
-        if os.path.exists(filepath):
-            os.remove(filepath)
+            # overwrite previous files
+            if os.path.exists(filepath):
+                os.remove(filepath)
 
-        with open(filepath, 'wb') as ifile:
-            ifile.write(fileData)
+            with open(filepath, 'wb') as ifile:
+                ifile.write(fileData)
 
         furData = instrument.get_instrument_data(ctx, file=False)
         ctx.instruments.append(furData)
@@ -267,20 +267,22 @@ class Chip:
 
     def write_wavetable_files(self, wavetables: list[Wavetable], ctx: ContextManager):
         ctx.debug.write("-=- Wavetable Info -=-\n")
-        for i, inst in enumerate(wavetables):
-            filepath = f"{
-                ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{i:02}.fuw"
-            ctx.debug.write(f"Wavetable: {i}\n")
-            fileData = inst.get_wavetable_data(file=True)
+        for i, wavetable in enumerate(wavetables):
+            # asset file writing behavior
+            if ctx.legacy:
+                filepath = f"{
+                    ctx.assetDir}/{ctx.song_name} - {self.NAME}_{i:02}.fuw"
+                ctx.debug.write(f"Wavetable: {i}\n")
+                fileData = wavetable.get_wavetable_data(file=True)
 
-            # overwrite previous files
-            if os.path.exists(filepath):
-                os.remove(filepath)
+                # overwrite previous files
+                if os.path.exists(filepath):
+                    os.remove(filepath)
 
-            with open(filepath, 'wb') as wfile:
-                wfile.write(fileData)
+                with open(filepath, 'wb') as wfile:
+                    wfile.write(fileData)
 
-            furData = inst.get_wavetable_data(file=False)
+            furData = wavetable.get_wavetable_data(file=False)
             ctx.wavetables.append(furData)
 
         ctx.debug.write("-=- End Wavetable Info -=-\n")
@@ -295,8 +297,9 @@ class Chip:
     def write_sample_files(self, ctx: ContextManager):
         ctx.debug.write("-=- Sample Info -=-\n")
         for i, sample in enumerate(self.samples):
+            # don't care about legacy behavior here until samples are properly imported
             filepath = f"{
-                ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{i:02}.wav"
+                ctx.assetDir}/{ctx.song_name} - {self.NAME}_{i:02}.wav"
             ctx.debug.write(f"Sample {i}: {sample.name}, {
                             len(sample.data)} bytes\n")
 

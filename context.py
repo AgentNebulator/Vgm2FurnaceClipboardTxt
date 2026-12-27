@@ -13,7 +13,11 @@ except ImportError:
 
 
 class ContextManager:
-    def __init__(self, inputPath: str, outputPath: str, debugPath: str, furFilePath: str, instDir: str, preferFiles: bool, isPal: bool):
+    def __init__(
+        self,
+        inputPath: str, outputPath: str, debugPath: str, furFilePath: str,
+        assetDir: str, isPal: bool, isLegacy: bool
+    ):
         self.song_name = os.path.splitext(os.path.split(inputPath)[1])[0]
 
         with open(inputPath, "rb") as probe:
@@ -46,17 +50,20 @@ class ContextManager:
         else:
             self.input = open(inputPath, "rb")
 
-        self.output: TextIO = open(outputPath, "w")
+        # void clipboard output if not legacy mode
+        # (there shouldn't be writes to it anyway)
+        self.clipboardOutput: TextIO = open(
+            outputPath, "w") if isLegacy else open(os.devnull, "w")
         self.debug: TextIO = open(
             debugPath, "w") if debugPath else open(os.devnull, "w")
 
         # the chips will handle this
-        self.instrument_dir = instDir
-        self.prefer_files = preferFiles
+        self.assetDir = assetDir
 
-        # furwriter.py needs these
+        # other output configuration
         self.furFilePath = furFilePath
         self.pal = isPal
+        self.legacy = isLegacy
 
         self.headers = self.input.read(256)
 
@@ -115,11 +122,11 @@ class ContextManager:
                 (chip.INSTRUMENT_OUTPUT, "instruments"),
                 (chip.WAVETABLE_OUTPUT, "wavetables"),
                 (chip.SAMPLE_OUTPUT, "samples")) if flag]
-            if kindsOfFileOutput:
+            if kindsOfFileOutput and self.legacy:
                 print(f"{chip.variantName} {' and '.join(kindsOfFileOutput)} may need to be generated. "
                       "Load them into your Furnace file by filename order when you make the rip.")
-                if not os.path.exists(instDir):
-                    os.mkdir(instDir)
+                if not os.path.exists(assetDir):
+                    os.mkdir(assetDir)
 
         self.samplePosition = 0
         self.totalSamples = int.from_bytes(self.headers[0x18:0x1C], "little")
@@ -191,27 +198,33 @@ class ContextManager:
         return len(self.lines) == 0
 
     def writeNewPattern(self, index: int):
-        self.output.write(f"\n{patternHeader(index)}\n")
-        self.output.write(" \n")
+        self.clipboardOutput.write(f"\n{patternHeader(index)}\n")
+        self.clipboardOutput.write(" \n")
 
-        self.output.write(CLIPBOARD_STRING+"\n")
-        self.output.write("0\n")
+        self.clipboardOutput.write(CLIPBOARD_STRING+"\n")
+        self.clipboardOutput.write("0\n")
 
     def render(self) -> list[int]:
         effectColumns = [1] * self.totalChannels
+
         for line in self.lines:
             for channel, count in enumerate(line.effectCounts()):
                 # Find maximum effect-column count in ALL the rows.
                 effectColumns[channel] = max(effectColumns[channel], count)
+
         if max(effectColumns) > 8:
             print(f"WARNING: {max(effectColumns)} effect columns needed, "
                   f"but Furnace allows only 8. Extra effects will be dropped.")
         effectColumns = [min(c, 8)
                          for c in effectColumns]  # drop extra columns
-        for rowIndex, line in enumerate(self.lines):
-            if rowIndex % PATTERN_SIZE == 0:
-                self.writeNewPattern(rowIndex // PATTERN_SIZE)
-            self.output.write(line.getFullString(effectColumns) + "\n")
+
+        if self.legacy:
+            # legacy output file writing behavior
+            for rowIndex, line in enumerate(self.lines):
+                if rowIndex % PATTERN_SIZE == 0:
+                    self.writeNewPattern(rowIndex // PATTERN_SIZE)
+                self.clipboardOutput.write(
+                    line.getFullString(effectColumns) + "\n")
 
         return effectColumns
 
@@ -244,7 +257,7 @@ class ContextManager:
 
     def close(self):
         self.input.close()
-        self.output.close()
+        self.clipboardOutput.close()
         self.debug.close()
 
 

@@ -25,8 +25,11 @@ def parseArguments():
                         help="Also write a trace of every chip write and row boundary in a separate file.")
     parser.add_argument("--samples-per-row", type=int,
                         help="Samples to store per row. If a song has crazy arpeggios you may want it to be smaller (default 882 or 735 with pal)")
-    parser.add_argument("--prefer-files", action="store_true",
-                        help="For chips which create .fui instruments, instead of adding a Furnace effect when a parameter changes, create a new instrument file. If your VGM switches instruments often, this is probably preferable.")
+    parser.add_argument("--legacy", action="store_true",
+                        help="Enable legacy clipboard writing mode. Use this if the .fur output is bugged.")
+    # TODO: currently does nothing, commented out until instrument switching behavior is fixed
+    # parser.add_argument("--prefer-files", action="store_true",
+    #                     help="For chips which create .fui instruments, instead of adding a Furnace effect when a parameter changes, create a new instrument file. If your VGM switches instruments often, this is probably preferable.")
     return parser.parse_args()
 
 
@@ -46,9 +49,10 @@ def main():
             f" (input was {SAMPLES_PER_ROW}) "
         )
     isPal = arguments.pal
+    isLegacy = arguments.legacy
 
     debugOn: bool = arguments.debug
-    preferFiles: bool = arguments.prefer_files
+    # preferFiles: bool = arguments.prefer_files
 
     inputPath = arguments.input
     outputPath: str = arguments.output or (inputPath + ".txt")
@@ -56,7 +60,7 @@ def main():
     if not debugOn:
         debugPath = ""
 
-    instDir: str = os.path.splitext(outputPath)[0] + "_instruments"
+    assetDir: str = os.path.splitext(outputPath)[0] + "_assets"
     furFilePath = os.path.splitext(outputPath)[0] + ".fur"
 
     # TODO: maybe passing in this many variables indicates more stuff
@@ -64,22 +68,23 @@ def main():
     # or maybe there's another solution
     context = ContextManager(
         inputPath, outputPath, debugPath, furFilePath,
-        instDir, preferFiles, isPal
+        assetDir, isPal, isLegacy
     )
 
     # skip to values
     context.input.seek(0)
     context.input.read(context.headerSize)  # skip over the header
 
-    context.output.write("--- List of chips ---\n")
-    for chipName, chip in context.chips.items():
-        context.output.write(
-            f"{chipName}{
-                " (x2)" if chip.DUAL else ""
-            }, clock speed {chip.CLOCK_SPEED / 1000000.0}\n"
-        )
+    if context.legacy:
+        context.clipboardOutput.write("--- List of chips ---\n")
+        for chipName, chip in context.chips.items():
+            context.clipboardOutput.write(
+                f"{chipName}{
+                    " (x2)" if chip.DUAL else ""
+                }, clock speed {chip.CLOCK_SPEED / 1000000.0}\n"
+            )
 
-    context.output.write("------\n")
+        context.clipboardOutput.write("------\n")
 
     samplePosition: int = 0
     # prevents the first row from getting skipped
@@ -97,7 +102,6 @@ def main():
         if command == 0x66:
             # "end of sound data"
             context.debug.write("-=- VGM end of file -=-\n")
-            context.output.write(" \n")
             break
         elif command == 0x67:
             # data block: 0x67 0x66 tt ss ss ss ss (payload)
@@ -168,7 +172,7 @@ def main():
 
     effectColumns = context.render()
     wide = [(ch, n) for ch, n in enumerate(effectColumns) if n > 1]
-    if wide:
+    if wide and context.legacy:
         print("Before pasting, set these channels' effect columns in Furnace, "
               "otherwise they won't paste in properly:")
         for ch, n in wide:
@@ -177,6 +181,7 @@ def main():
         chip.finishUp(context)
 
     makeFurFile(effectColumns, context)
+    print("Rendered file successfully!")
 
     context.close()
 
