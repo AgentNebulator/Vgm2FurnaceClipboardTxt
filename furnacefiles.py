@@ -11,6 +11,8 @@ if TYPE_CHECKING:
 # It doesn't matter that this is different from DIV_ENGINE_VERSION (260), the format is the same
 DIV_INSTRUMENT_VERSION = 232
 
+# INSTRUMENT MACROS
+
 def macroBlock(code: int, values: list[int], wordSize: int = 2,
                loop: int = 0xFF, release: int = 0xFF, speed: int = 1) -> bytearray:
     # code, length, loop, release, mode, flags, delay, speed, then length*wordSize of data
@@ -25,7 +27,6 @@ def macroBlock(code: int, values: list[int], wordSize: int = 2,
         block += v.to_bytes(wordSize, "little", signed=(wordSize > 1))
     return bytearray(block)
 
-
 def macroFeature(*blocks: bytearray) -> tuple[bytes, bytearray]:
     payload = bytearray()
     for block in blocks:
@@ -33,12 +34,59 @@ def macroFeature(*blocks: bytearray) -> tuple[bytes, bytearray]:
     payload += bytes([0xFF])
     return b"MA", payload
 
+# SAMPLES
+
+class Sample:
+    def __init__(self, data: bytes, name: str, rate: int):
+        self.data = data
+        self.name = name
+        self.rate = rate
+
+    def get_sample_data(self) -> bytes:
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as wfile:
+            wfile.setnchannels(1)
+            wfile.setsampwidth(1)  # 8-bit, which the WAV spec defines as unsigned
+            wfile.setframerate(self.rate)
+            wfile.writeframes(self.data)
+        return buffer.getvalue()
+
 def sampleFeature(sampleIndex: int) -> tuple[bytes, bytearray]:
     payload = bytearray()
     payload += sampleIndex.to_bytes(2, "little")   # initSample
     payload += bytes([0b010])                      # useSample, bit 1
     payload += bytes([0])                          # waveLen, unused without useWave
     return b"SM", payload
+
+# WAVETABLES
+
+class Wavetable:
+    def __init__(self, samples: list[int], maximum: int, name: str = ""):
+        self.samples = list(samples)    # make a copy
+        self.maximum = maximum          # chip-specific
+        self.name = name
+        assert maximum > 0
+
+    def get_wavetable_data(self) -> bytearray:
+        # get the data to write to a file from the raw samples
+        length = len(self.samples)
+        body = bytearray()
+        body += self.name.encode("utf-8") + b"\x00"
+        body += length.to_bytes(4, "little")  # len
+        body += (0).to_bytes(4, "little")  # minimum amplitude, is always zero
+        body += self.maximum.to_bytes(4, "little")  # maximum amplitude
+        for sample in self.samples:
+            body += sample.to_bytes(4, "little")  # one 4-byte int each
+        data = bytearray()  # the data to write
+        data += b"-Furnace waveta-"  # 16-byte magic
+        data += DIV_ENGINE_VERSION.to_bytes(2, "little")
+        data += (0).to_bytes(2, "little")  # reserved
+        data += b"WAVE"
+        data += len(body).to_bytes(4, "little")  # block size
+        data += body
+        return data
+
+# INSTRUMENTS
 
 class Instrument:
     TYPE: int  # .fui instrument type number
@@ -76,43 +124,3 @@ class SampleInstrument(Instrument):
 
     def features(self, ctx) -> list[tuple[bytes, bytearray]]:
         return [sampleFeature(self.sampleIndex)]
-
-class Wavetable:
-    def __init__(self, samples: list[int], maximum: int, name: str = ""):
-        self.samples = list(samples)    # make a copy
-        self.maximum = maximum          # chip-specific
-        self.name = name
-
-    def get_wavetable_data(self) -> bytearray:
-        # get the data to write to a file from the raw samples
-        length = len(self.samples)
-        body = bytearray()
-        body += self.name.encode("utf-8") + b"\x00"
-        body += length.to_bytes(4, "little")  # len
-        body += (0).to_bytes(4, "little")  # minimum amplitude, is always zero
-        body += self.maximum.to_bytes(4, "little")  # maximum amplitude
-        for sample in self.samples:
-            body += sample.to_bytes(4, "little")  # one 4-byte int each
-        data = bytearray()  # the data to write
-        data += b"-Furnace waveta-"  # 16-byte magic
-        data += DIV_ENGINE_VERSION.to_bytes(2, "little")
-        data += (0).to_bytes(2, "little")  # reserved
-        data += b"WAVE"
-        data += len(body).to_bytes(4, "little")  # block size
-        data += body
-        return data
-
-class Sample:
-    def __init__(self, data: bytes, name: str, rate: int):
-        self.data = data
-        self.name = name
-        self.rate = rate
-
-    def get_sample_data(self) -> bytes:
-        buffer = io.BytesIO()
-        with wave.open(buffer, "wb") as wfile:
-            wfile.setnchannels(1)
-            wfile.setsampwidth(1)  # 8-bit, which the WAV spec defines as unsigned
-            wfile.setframerate(self.rate)
-            wfile.writeframes(self.data)
-        return buffer.getvalue()

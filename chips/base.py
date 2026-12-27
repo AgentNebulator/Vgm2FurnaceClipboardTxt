@@ -20,7 +20,12 @@ def bit(data: int, bitIndex: int) -> int:
     # Helper method based off a similar one from MAME
     return (data >> bitIndex) & 1
 
+# BASE_FURNACE_DEFAULT_EFFECTS: Furnace's initial state is equal to these, so we don't need to write them on row 1
 BASE_FURNACE_DEFAULT_EFFECTS: set[str] = {"E580"}
+
+# BASE_PERSISTENT_EFFECTS: Effects that are persistent and don't need to be written twice in a row.
+# It's possible that this is just ALL effects but I didn't want to miss something. If someone can confirm this,
+# this could be removed or replaced with a set of NON-persistent effects if there are any.
 BASE_PERSISTENT_EFFECTS: set[str] = {"08", "E5"}  # Effects for de-dupeing
 
 class Chip:
@@ -35,8 +40,8 @@ class Chip:
 
     VOLUME_ZERO_IS_NOTE_OFF: bool = True  # most but not all chips
 
-    CHIP_FURNACE_DEFAULT_EFFECTS: set[str] = set() # redefine these in chip subclasses as needed
-    CHIP_PERSISTENT_EFFECTS: set[str] = set() # redefine these in chip subclasses as needed
+    CHIP_FURNACE_DEFAULT_EFFECTS: set[str] = set()  # chip-specific, redefine in chip subclasses as needed
+    CHIP_PERSISTENT_EFFECTS: set[str] = set()       # chip-specific, redefine in chip subclasses as needed
 
     SHOULD_APPLY_DETUNE = True  # I THINK this is safe? If you get bad detuning turn this off
 
