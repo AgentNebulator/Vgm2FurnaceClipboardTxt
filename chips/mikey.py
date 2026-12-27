@@ -1,7 +1,8 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
 from enum import IntEnum
-from chips.base import Chip, signed8, Instrument, macroBlock, macroFeature
+from chips.base import Chip, signed8
+from furnacefiles import Instrument, macroBlock, macroFeature
 from furnacehelper import hzToNoteName
 
 if TYPE_CHECKING:

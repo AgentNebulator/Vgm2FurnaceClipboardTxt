@@ -3,6 +3,7 @@ import os
 import io
 import wave
 from furnacehelper import hzToNoteName, Cell, formatEffect, DIV_ENGINE_VERSION, isBlank, FurnaceCell, FurnaceNote, FurnaceInstrument, FurnaceVolume, FurnaceEffect
+from furnacefiles import Sample, Instrument, Wavetable
 from typing import TYPE_CHECKING, Sequence
 from collections.abc import Hashable
 
@@ -14,12 +15,16 @@ if TYPE_CHECKING:
 SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG = False
 
 
+def signed8(data: int) -> int:
+    # reinterpret an unsigned byte as signed, like an (int8_t) cast in C
+    return (data ^ 0x80) - 0x80
+
+
 def bit(data: int, bitIndex: int) -> int:
     # Helper method based off a similar one from MAME
     return (data >> bitIndex) & 1
 
 
-# TODO shouldn't this be 260? not changing it cuz im scared of breaking stuff lol
 DIV_INSTRUMENT_VERSION = 232
 
 
@@ -127,11 +132,6 @@ class Sample:
         return buffer.getvalue()
 
 
-def signed8(data: int) -> int:
-    # reinterpret an unsigned byte as signed, like a (int8_t) cast in C
-    return (data ^ 0x80) - 0x80
-
-
 BASE_FURNACE_DEFAULT_EFFECTS: set[str] = {"E580"}
 BASE_PERSISTENT_EFFECTS: set[str] = {"08", "E5"}  # Effects for de-dupeing
 
@@ -153,6 +153,9 @@ class Chip:
     # redefine these in chip subclasses as needed
     CHIP_PERSISTENT_EFFECTS: set[str] = set()
 
+    # I THINK this is safe? If you get bad detuning turn this off
+    SHOULD_APPLY_DETUNE = True
+
     @property
     def FURNACE_DEFAULT_EFFECTS(self) -> set[str]:
         return BASE_FURNACE_DEFAULT_EFFECTS | self.CHIP_FURNACE_DEFAULT_EFFECTS
@@ -161,11 +164,15 @@ class Chip:
     def PERSISTENT_EFFECTS(self) -> set[str]:
         return BASE_PERSISTENT_EFFECTS | self.CHIP_PERSISTENT_EFFECTS
 
+    @property
+    def CHIP_COUNT(self) -> int:
+        return 1 + self.DUAL
+
     def __init__(self, clock_speed: int, dual_chip: bool, base_channels: int = 0):
         self.CLOCK_SPEED: int = clock_speed
         self.DUAL: bool = dual_chip  # if it's a dual chip
         self.BASE_CHANNELS: int = base_channels  # channels of a single chip
-        self.CHANNELS: int = self.BASE_CHANNELS * (self.DUAL+1)
+        self.CHANNELS: int = self.BASE_CHANNELS * self.CHIP_COUNT
         # chips with variants can override in configureFromHeader()
         self.variantName = self.NAME
 
@@ -202,31 +209,30 @@ class Chip:
         dualChannels = self.BASE_CHANNELS * dual
         return [c for c in range(dualChannels, self.BASE_CHANNELS+dualChannels)]
 
-    def write(self, channel: int, cell: Cell, cellValue: FurnaceCell, ctx: ContextManager):
-        ctx.writeCell((self.NAME, channel), cell, cellValue)
+    def write(self, channel: int, cell: Cell, cellValue: FurnaceCell, ctx: ContextManager, line=None):
+        ctx.writeCell((self.NAME, channel), cell, cellValue, line)
 
     def writeNote(
             self, channel: int, noteName: str, ctx: ContextManager,
-            instrument=-1, hz: float | None = None
+            instrument=-1, hz: float | None = None, line=None
     ):
         noteClass = FurnaceNote(noteName, hz=hz)
         # Writes a note manually
-        self.write(channel, Cell.NOTE, noteClass, ctx)
+        self.write(channel, Cell.NOTE, noteClass, ctx, line)
         if instrument >= 0:
             # Could possibly put the instrument part into a different function, not sure if needed.
             instrumentClass = FurnaceInstrument(f"{instrument:02X}")
-            self.write(channel, Cell.INSTRUMENT, instrumentClass, ctx)
+            self.write(channel, Cell.INSTRUMENT, instrumentClass, ctx, line)
 
     def applyDetune(self, channel: int, detune: int | None, ctx: ContextManager):
         if detune is None:
             return
-        # TODO: Detune is currently discarded cuz the math isn't figured out yet...
-        #  it doesn't handle original chip deviation from standard tuning
-        ctx.debug.write(f"Warning: discarded {self.variantName} detune E5{
-            detune:02X} on channel {channel} because detune isn't implemented!\n")
-
-        # effectClass = FurnaceEffect(f"E5{detune:02X}")
-        # self.write(channel, "effect", effectClass, ctx)
+        if self.SHOULD_APPLY_DETUNE:
+            self.writeEffect(channel, 0xE5, detune, ctx)
+        else:
+            ctx.debug.write(f"Warning: discarded {self.variantName} detune E5{
+                detune:02X} on channel {channel} because detune isn't implemented "
+                f"for this chip!!\n")
 
     def writeNoteFromHz(self, channel: int, hz: float, ctx: ContextManager, instrument=-1):
         noteName, detune = hzToNoteName(hz)
@@ -252,8 +258,6 @@ class Chip:
         # Commented out because it breaks things:
         # sometimes a VGM will set a note, set volume to 0, and then
         # bring the volume back up, expecting the note to continue
-
-        # Couldn't this just be remedied by setting self.VOLUME_ZERO_IS_NOTE_OFF to False? -fitc
 
         # elif self.VOLUME_ZERO_IS_NOTE_OFF and volume == 0:
         #     # extra check to ensure off doesn't overwrite an actual note
@@ -398,14 +402,25 @@ class Chip:
             self.WRITTEN_INSTRUMENTS[channel] = True
         return self.INSTRUMENT_NUMS[channel]
 
-    def currentSample(self, key: Hashable, data: bytes, name: str) -> int:
+    def currentSample(self, key: Hashable, data: bytes, name: str,
+                      rate: int = 26320) -> int:
         number = self.SAMPLE_CACHE.get(key)
         if number is None:
             number = len(self.samples)
             self.SAMPLE_CACHE[key] = number
-            self.samples.append(Sample(data, name))
+            self.samples.append(Sample(data, name, rate))
         return number
 
     def parse_data_block(self, blockType: int, payload: bytes, ctx: ContextManager):
         """Called for every VGM data block. Chips that use data blocks can override this."""
         pass
+
+    def separateFurnaceChipWarning(self, variant: str | None = None,
+                                   generalName: str | None = None):
+        # This can be removed when we implement the fur writer
+        if variant is None:
+            variant = self.variantName
+        if generalName is None:
+            generalName = self.NAME
+        print(f"Warning: {variant} is a separate chip from {
+              generalName} in Furnace!")

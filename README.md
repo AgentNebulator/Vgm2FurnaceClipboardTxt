@@ -22,7 +22,6 @@ Currently supports:
 We may incorporate a few more chips, with a focus on ones that don't have other good tools ...and excluding ones where it doesn't make sense to make rips in a tracker at all (looking at you, Genesis)!
 
 Most notable inaccuracies:
-- Fine pitch events (pitch bends and other detuning) are totally discarded across the board. The discarded info is written to debug so you can hopefully figure it out by cross-referencing.
 - HuC6280 has weird buggy noise, so you may want to replace it with a rendered stem in your rip.
 - HuC6280 has no sample support.
 - VSU is very buggy especially with note lengths, you should adjust those by ear.

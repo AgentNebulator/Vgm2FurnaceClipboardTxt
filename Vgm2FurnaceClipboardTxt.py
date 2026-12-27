@@ -6,7 +6,7 @@
 import argparse
 import os
 
-from vgmtables import COMMAND_TO_CHIP, vgmOperandCount
+from vgmtables import COMMAND_TO_CHIP, vgmOperandCount, CHIP_NAME_ALIASES
 from context import ContextManager
 from filewriter import makeFurFile
 
@@ -139,7 +139,11 @@ def main():
             context.endRow()
             nextRowSample += SAMPLES_PER_ROW
 
+        context.samplePosition = samplePosition
+
         relevantChip = COMMAND_TO_CHIP.get(command)
+        if relevantChip not in context.chips:
+            relevantChip = CHIP_NAME_ALIASES.get(relevantChip)
         if relevantChip in context.chips:
             # call that chip's command function
             context.chips[relevantChip].parse_command(

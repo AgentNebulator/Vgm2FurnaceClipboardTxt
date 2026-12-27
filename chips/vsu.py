@@ -1,6 +1,7 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
-from chips.base import Chip, bit, Wavetable
+from chips.base import Chip, bit
+from furnacefiles import Wavetable
 from furnacehelper import hzToNoteName
 
 if TYPE_CHECKING:

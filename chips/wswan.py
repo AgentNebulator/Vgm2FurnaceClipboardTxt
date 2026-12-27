@@ -1,6 +1,7 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
-from chips.base import Chip, Wavetable
+from chips.base import Chip
+from furnacefiles import Wavetable, SampleInstrument
 from furnacehelper import hzToNoteName
 
 if TYPE_CHECKING:
@@ -8,7 +9,6 @@ if TYPE_CHECKING:
     from context import ContextManager
 
 # source: https://ws.nesdev.org/wiki/Sound and MAME
-
 
 def wSwanHz(divisor: int) -> float:
     # "The resulting frequency is calculated as follows:
@@ -30,9 +30,12 @@ def voiceLevels(data: int) -> tuple[int, int]:
             levels.append(0x0)
     return levels[0], levels[1]
 
+PCM_REFERENCE_NOTE = "C-4" # Verified against Furnace VGM export
+
 class WSwan(Chip):
     NAME = "WSwan"
 
+    SAMPLE_OUTPUT = True
     WAVETABLE_OUTPUT = True
 
     # turning this off temporarily because it fixes issues
@@ -47,17 +50,13 @@ class WSwan(Chip):
         "1100",  # noise disabled
         "1200",  # sweep disabled (see swan.cpp: reset())
         "1300",  # sweep amount zero (see swan_sound_init)
-        "2001"  # internal speaker at 100% vol
+        "2001"   # internal speaker at 100% vol
     }
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip, 4)
 
-
-
-
-
-        self.freq_divisors = [0] * self.CHANNELS
+        self.freq_divisors: list[int] = [0] * self.CHANNELS
         self.enabled: list[bool] = [False] * self.CHANNELS
 
         self.panning_vols = [0] * self.CHANNELS
@@ -73,10 +72,17 @@ class WSwan(Chip):
 
         self.sweep_amt: int = 0
         self.sweep_ticks: int = 0
-        self.noise_tap = 0
+        self.noise_tap: int = 0
 
         self.lastNote: list[str | None] = [None] * self.CHANNELS
         self.voice_panning = [0] * self.CHANNELS
+
+        # PCM helper variables
+        self.pcmIndex = -1
+        self.pcmBuffer = bytearray()
+        self.pcmStart: int | None = None
+        self.pcmEnd: int = 0
+        self.pcmNoteRow = 0
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         if cmd == 0xBC:
@@ -148,7 +154,7 @@ class WSwan(Chip):
         else:
             raise SystemExit(f"Unknown command to WSwan: {cmd}")  # what
 
-    def set_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_freq(self, reg: int, data: int, dual: bool, _ctx: ContextManager):
         ch: int = ((reg & 0b110) >> 1) + self.get_dual_offset(dual)
         low: bool = not bool(reg & 0b1)
 
@@ -158,25 +164,33 @@ class WSwan(Chip):
             self.freq_divisors[ch] = ((data & 0x07) << 8) + \
                 (self.freq_divisors[ch] & 0x0FF)
 
-    def set_sample(self, data: int, dual: bool, ctx: ContextManager):
-        # TODO: support this
-        self.reportOnce(0, "WSwanSample",
-                        "Attempted to play sample on WonderSwan. This is not supported yet!", ctx)
+    def set_sample(self, data: int, _dual: bool, ctx: ContextManager):
+        if self.pcmStart is None:
+            self.pcmStart = ctx.samplePosition
+        self.pcmBuffer.append(data)
+        self.pcmEnd = ctx.samplePosition
 
-    def set_panning_vols(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_panning_vols(self, reg: int, data: int, dual: bool, _ctx: ContextManager):
         ch = (reg & 0b11) + self.get_dual_offset(dual)
         self.panning_vols[ch] = data
 
     def flushRow(self, ctx: ContextManager):
         for ch in range(self.CHANNELS):
+            isVoice = (ch % self.BASE_CHANNELS == 1) and self.ch2_sample # voice mode
             divisor = self.freq_divisors[ch]
-            audible = self.enabled[ch] and divisor < 2048
+            instrument = -1
 
-            if audible:
-                noteName, detune = hzToNoteName(wSwanHz(divisor))
-                self.applyDetune(ch, detune, ctx)
+            if isVoice:
+                # flushPcm will write this note retroactively
+                noteName = self.lastNote[ch]
             else:
-                noteName = None
+                audible = self.enabled[ch] and divisor < 2048
+
+                if audible:
+                    noteName, detune = hzToNoteName(wSwanHz(divisor))
+                    self.applyDetune(ch, detune, ctx)
+                else:
+                    noteName = None
 
             # upper nybble left channel, lower nybble right channel
             # same as the furnace effect! no processing needed in theory
@@ -184,7 +198,7 @@ class WSwan(Chip):
             # $89 is carrying PCM samples by then.
             # if both sides are equal it isn't really panning, so it makes
             # more sense (to me) to write it as a plain volume.
-            if (ch % self.BASE_CHANNELS == 1) and self.ch2_sample:
+            if isVoice:
                 left, right = voiceLevels(self.voice_panning[ch])
             else:
                 panningData = self.panning_vols[ch]
@@ -203,7 +217,7 @@ class WSwan(Chip):
                 if noteName is None:
                     self.writeNoteOff(ch, ctx)
                 else:
-                    self.writeNote(ch, noteName, ctx)
+                    self.writeNote(ch, noteName, ctx, instrument)
 
     def set_sweep_amt(self, data: int, dual: bool, ctx: ContextManager):
         self.sweep_amt = data
@@ -267,6 +281,37 @@ class WSwan(Chip):
         for ch in self.get_channel_range(dual):
             self.writeEffect(ch, 0x10, ch, ctx)
 
+    def flushPcm(self, ctx: ContextManager):
+        # Voice mode delivered PCM one byte at a time, mode switching off
+        # means we can collect everything and reset
+
+        if len(self.pcmBuffer) < 2 or self.pcmStart is None:
+            # if there wasn't anything written, we chillin
+            return
+
+        span = self.pcmEnd - self.pcmStart
+        rate = round((len(self.pcmBuffer) - 1) * 44100 / span) if span else 44100
+
+        data = bytes(self.pcmBuffer)
+        self.pcmIndex = self.currentSample(
+            data, data, f"{self.NAME} pcm {len(self.samples):02}", rate)
+        # Each burst is a different sample, so clear the latch in
+        # currentInstrument that otherwise pins the channel to its first one.
+        self.WRITTEN_INSTRUMENTS[1] = False
+        instrument = self.currentInstrument(
+            1, SampleInstrument(self.pcmIndex), ctx)
+
+        row = self.pcmNoteRow
+        self.writeNote(1, PCM_REFERENCE_NOTE, ctx, instrument,
+                       ctx.lines[row] if row < len(ctx.lines) else None)
+        self.lastNote[1] = PCM_REFERENCE_NOTE
+        ctx.debug.write(f"{self.variantName} Flushed PCM sample {self.pcmIndex}: "
+                        f"{len(data)} bytes over {span} frames -> {rate} Hz\n")
+
+        self.pcmBuffer = bytearray()
+        self.pcmStart = None
+
+
     def set_channel_modes(self, data: int, dual: bool, ctx: ContextManager):
         for i, ch in enumerate(self.get_channel_range(dual)):
 
@@ -280,9 +325,12 @@ class WSwan(Chip):
         self.ch4_noise = bool(data & 0b1000_0000)
 
         if prev_sample != self.ch2_sample:
-            # TODO: support
-            ctx.debug.write(f"Attempted to change {self.variantName} ch2_sample, but this is unsupported.")
-            pass
+            if self.ch2_sample:
+                # voice mode beginning — remember where this sample's note goes,
+                # since the sample itself won't exist until the flush
+                self.pcmNoteRow = len(ctx.lines)
+            else:
+                self.flushPcm(ctx)
 
         if prev_sweep != self.ch3_sweep:
             if not self.ch3_sweep:
@@ -334,14 +382,17 @@ class WSwan(Chip):
             0x20, effect, ctx
         )
 
-    def set_voice_panning(self, data: int, dual: bool, ctx: ContextManager):
+    def set_voice_panning(self, data: int, dual: bool, _ctx: ContextManager):
         self.voice_panning[1 + self.get_dual_offset(dual)] = data
 
-    def set_speaker_vol(self, data: int, dual: bool, ctx: ContextManager):
+    def set_speaker_vol(self, data: int, _dual: bool, ctx: ContextManager):
         # "The exact volume levels have not been verified"
         # "This port does not affect the headphone output in any way"
         # so, unimplementable but also does nothing on furnace default settings lol
-        ctx.debug.write("Ignored WSwan speaker volume set at register 9E\n")
+        ctx.debug.write(f"Ignored {self.NAME} speaker volume set (value {data:X}) at register 9E\n")
 
     def finishUp(self, ctx: ContextManager):
         self.output_wavetables(ctx)
+        # if we never got the end of voice mode
+        self.flushPcm(ctx)
+        self.write_sample_files(ctx)
