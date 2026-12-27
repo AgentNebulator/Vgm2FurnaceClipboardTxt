@@ -157,7 +157,7 @@ class Chip:
         self.CLOCK_SPEED: int = clock_speed
         self.DUAL: bool = dual_chip  # if it's a dual chip
         self.BASE_CHANNELS: int = base_channels  # channels of a single chip
-        self.CHANNELS: int = self.BASE_CHANNELS * (self.CHIP_COUNT)
+        self.CHANNELS: int = self.BASE_CHANNELS * self.CHIP_COUNT
         # chips with variants can override in configureFromHeader()
         self.variantName = self.NAME
 

@@ -210,8 +210,8 @@ class SN76489(Chip):
                 self.writeEffect(channel, 0x20, xy, ctx)
 
             if period:
-                hzOf = self.psgHz if localChannel < 3 else self.noiseHz
-                noteName, detune = hzToNoteName(hzOf(period))
+                hz = self.psgHz(period) if localChannel < 3 else self.noiseHz(period)
+                noteName, detune = hzToNoteName(hz)
                 self.applyDetune(channel, detune, ctx)
 
             if noteName != self.lastNote[channel]:

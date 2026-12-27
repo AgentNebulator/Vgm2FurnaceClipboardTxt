@@ -19,7 +19,7 @@ def ssgHz(period, clock, divider=32):
     return 0 if period < 1 else clock / (divider * period)
 
 
-def fmHz(fnum: int, block: int, clock: int) -> float:
+def fmHz(fnum: int, _block: int, clock: int) -> float:
     # extremely scary that the block is not necessary at all
     # tested with a VGM exported from furnace, containing every note
     # all of them were correct
@@ -332,7 +332,7 @@ class YM2203(Chip):
 
 
 
-    def write_fm_note(self, ch: int, dual: bool, ctx: ContextManager):
+    def write_fm_note(self, ch: int, _dual: bool, ctx: ContextManager):
         inst = self.currentInstrument(ch, self.fm_instruments[ch], ctx)
 
         hz = fmHz(self.fm_freqs[ch], self.fm_block[ch], self.CLOCK_SPEED)

@@ -53,10 +53,6 @@ class WSwan(Chip):
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip, 4)
 
-
-
-
-
         self.freq_divisors = [0] * self.CHANNELS
         self.enabled: list[bool] = [False] * self.CHANNELS
 
@@ -148,7 +144,7 @@ class WSwan(Chip):
         else:
             raise SystemExit(f"Unknown command to WSwan: {cmd}")  # what
 
-    def set_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_freq(self, reg: int, data: int, dual: bool, _ctx: ContextManager):
         ch: int = ((reg & 0b110) >> 1) + self.get_dual_offset(dual)
         low: bool = not bool(reg & 0b1)
 
@@ -163,7 +159,7 @@ class WSwan(Chip):
         self.reportOnce(0, "WSwanSample",
                         "Attempted to play sample on WonderSwan. This is not supported yet!", ctx)
 
-    def set_panning_vols(self, reg: int, data: int, dual: bool, ctx: ContextManager):
+    def set_panning_vols(self, reg: int, data: int, dual: bool, _ctx: ContextManager):
         ch = (reg & 0b11) + self.get_dual_offset(dual)
         self.panning_vols[ch] = data
 
@@ -334,10 +330,10 @@ class WSwan(Chip):
             0x20, effect, ctx
         )
 
-    def set_voice_panning(self, data: int, dual: bool, ctx: ContextManager):
+    def set_voice_panning(self, data: int, dual: bool, _ctx: ContextManager):
         self.voice_panning[1 + self.get_dual_offset(dual)] = data
 
-    def set_speaker_vol(self, data: int, dual: bool, ctx: ContextManager):
+    def set_speaker_vol(self, _data: int, _dual: bool, ctx: ContextManager):
         # "The exact volume levels have not been verified"
         # "This port does not affect the headphone output in any way"
         # so, unimplementable but also does nothing on furnace default settings lol
