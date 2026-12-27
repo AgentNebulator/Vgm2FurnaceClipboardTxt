@@ -1,7 +1,8 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
 from enum import StrEnum, auto
-from chips.base import Chip, Instrument
+from chips.base import Chip
+from furnacefiles import Instrument
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency

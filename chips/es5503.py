@@ -1,6 +1,7 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
-from chips.base import Chip, SampleInstrument
+from chips.base import Chip
+from furnacefiles import SampleInstrument
 from furnacehelper import hzToNoteName
 
 # ES5503 is not actually supported by mainline Furnace. This code is written to fit LTVA1's "Furnace-B" fork.
