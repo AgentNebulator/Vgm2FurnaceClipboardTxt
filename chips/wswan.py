@@ -34,6 +34,7 @@ PCM_REFERENCE_NOTE = "C-4" # Verified against Furnace VGM export
 
 class WSwan(Chip):
     NAME = "WSwan"
+    FURNACE_CHIP_ID = 0x96
 
     SAMPLE_OUTPUT = True
     WAVETABLE_OUTPUT = True

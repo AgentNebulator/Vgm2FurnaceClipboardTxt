@@ -17,6 +17,7 @@ def freqToNote(F) -> tuple[str, int]:
 
 class VSU(Chip):
     NAME = "VSU" # aka Virtual Boy Sound Unit. This is the name in the source code of the apps we use
+    FURNACE_CHIP_ID = 0x9C
 
     WAVETABLE_OUTPUT = True
 

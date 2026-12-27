@@ -135,6 +135,8 @@ class SSGMode(StrEnum):
 
 class YM2203(Chip):
     NAME = "YM2203"
+    FURNACE_CHIP_ID = 0x10
+
     INSTRUMENT_OUTPUT = True
 
     def __init__(self, clockSpeed: int, dualChip: bool):

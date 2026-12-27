@@ -19,11 +19,14 @@ class ProjectFileWriter():
     FILE_HEADER_SIZE = 32
 
     def __init__(self, effectColumns: list[int], ctx: ContextManager):
-        # TODO: get these from context
         self.pal: bool = ctx.pal
-        self.chips: list[int] = [0x96]
+        self.chipIds: list[int] = [
+            chip.FURNACE_CHIP_ID for chip in ctx.chips.values()
+        ]
+
         self.channelsNum: int = len(effectColumns)
         self.ordersNum: int = math.ceil(len(ctx.lines) / PATTERN_SIZE)
+        # TODO: import assets
         self.instruments: list[bytearray] = []
         self.wavetables: list[bytearray] = []
         self.samples: list[bytearray] = []
@@ -168,7 +171,7 @@ class ProjectFileWriter():
         return allPatternsData
 
     def write(self):
-        chipsNum = len(self.chips)
+        chipsNum = len(self.chipIds)
         instrumentsNum = len(self.instruments)
         wavetablesNum = len(self.wavetables)
         samplesNum = len(self.samples)
@@ -232,7 +235,7 @@ class ProjectFileWriter():
         for i in range(32):
             if i < chipsNum:
                 # TODO: determine chip byte from existing data
-                chipByte = self.chips[i]
+                chipByte = self.chipIds[i]
                 fileData += chipByte.to_bytes(1, LE)
             else:
                 fileData += b"\x00"

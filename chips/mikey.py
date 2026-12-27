@@ -77,6 +77,8 @@ class Channel:  # AudioChannel
 
 class Mikey(Chip):
     NAME = "Mikey"  # Lynx
+    FURNACE_CHIP_ID = 0xA8
+
     INSTRUMENT_OUTPUT = True
 
     CHIP_FURNACE_DEFAULT_EFFECTS = {"08FF"}

@@ -48,6 +48,7 @@ class ES5503Instrument(SampleInstrument):
 
 class ES5503(Chip):
     NAME = "ES5503" # Apple IIgs
+    FURNACE_CHIP_ID = 0xD2
     SAMPLE_OUTPUT = True
 
     CHIP_PERSISTENT_EFFECTS = {"11", "12"}

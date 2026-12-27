@@ -49,6 +49,7 @@ class Channel:
 
 class HuC6280(Chip):
     NAME = "HuC6280"
+    FURNACE_CHIP_ID = 0x05
     # wave, noise mode, lfo setup, lfo speed, LEGACY sample mode
 
     VOLUME_ZERO_IS_NOTE_OFF = False # bit 7 of 0x04 is the real key-off

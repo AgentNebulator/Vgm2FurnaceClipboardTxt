@@ -28,6 +28,7 @@ def pokeyHz(audioFrequency, clock, divider, offset):
 
 class Pokey(Chip):
     NAME = "Pokey"
+    FURNACE_CHIP_ID = 0x94
 
     CHIP_PERSISTENT_EFFECTS = {"10", "11"}  # waveform, AUDCTL
     CHIP_FURNACE_DEFAULT_EFFECTS = {

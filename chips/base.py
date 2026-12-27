@@ -148,6 +148,12 @@ class Chip:
 
     VOLUME_ZERO_IS_NOTE_OFF: bool = True  # most but not all chips
 
+    # get this from https://github.com/tildearrow/furnace/blob/master/papers/format.md
+    # used in writing furnace project files
+    # stored in the class instead of a table because some chips have multiple
+    # and might want to change theirs at runtime
+    FURNACE_CHIP_ID: int
+
     # redefine these in chip subclasses as needed
     CHIP_FURNACE_DEFAULT_EFFECTS: set[str] = set()
     # redefine these in chip subclasses as needed
