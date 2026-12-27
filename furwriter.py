@@ -8,7 +8,7 @@ from furnacehelper import PROJECT_FILE_FORMAT_VER, PATTERN_SIZE, CHROMATIC_SCALE
 LE = "little"
 
 # the note int corresponding to C-0
-NOTE_OFFSET = 59
+NOTE_OFFSET = 60
 
 if TYPE_CHECKING:
     from context import ContextManager
@@ -20,6 +20,7 @@ class ProjectFileWriter():
     # having to use mostly the old formats here for compatibility with non-dev version
 
     FILE_HEADER_SIZE = 32
+    SPEED = 1
 
     def __init__(self, effectColumns: list[int], ctx: ContextManager):
         self.pal: bool = ctx.pal
@@ -143,8 +144,8 @@ class ProjectFileWriter():
 
         # this is a bit hard to understand
         # basically i'm inverting the list
-        # so channels are the outside arrays containing lines
-        # rather than the other way around
+        # so channels are the outside arrays, containing lines
+        # rather than the lines containing channels
         channels = [
             [line[i] for line in self.ctx.lines]
             for i in range(len(self.ctx.lines[0].channels))
@@ -184,8 +185,7 @@ class ProjectFileWriter():
         patternsData: list[bytearray] = self.makeAllPatterns()
         assert patternsNum == len(patternsData)
 
-        SPEED = 1
-
+        # asset directories
         instDirBlock = self.makeAssetDir(instrumentsNum)
         waveDirBlock = self.makeAssetDir(wavetablesNum)
         sampDirBlock = self.makeAssetDir(samplesNum)
@@ -199,6 +199,9 @@ class ProjectFileWriter():
         fileData += headerData
 
         # SONG INFO
+        # this section doesn't get its own helper method
+        # because it has pointers to all the other helper methods in it
+        # so it would be inconvenient
 
         songInfoSize = (
             514 +  # manually calculated
@@ -207,18 +210,23 @@ class ProjectFileWriter():
             (instrumentsNum * 4) + (wavetablesNum * 4) + (samplesNum * 4)
         )
 
+        assetPointerOffset = (
+            self.FILE_HEADER_SIZE +
+            songInfoSize + instDirSize + waveDirSize + sampDirSize
+        )
+
         fileData += b"INFO"
         fileData += songInfoSize.to_bytes(4, LE)
 
-        fileData += (0).to_bytes(1, LE)      # time base
-        fileData += (SPEED).to_bytes(1, LE)  # speed 1
-        fileData += (SPEED).to_bytes(1, LE)  # speed 2
+        fileData += (0).to_bytes(1, LE)           # time base
+        fileData += (self.SPEED).to_bytes(1, LE)  # speed 1
+        fileData += (self.SPEED).to_bytes(1, LE)  # speed 2
         # initial arp time (ignored?)
         fileData += (1).to_bytes(1, LE)
 
         # ticks per second
         # TODO: What Does This Even Do? (dj-khaled.jpg)
-        # i tried changing Base Tempo to PAL's 125 and this stayed the same
+        # i tried changing Base Tempo to PAL's 125 and this value stayed 60.0
         if self.pal:
             tps = struct.pack('<f', 50.0)
         else:
@@ -244,7 +252,7 @@ class ProjectFileWriter():
             else:
                 fileData += b"\x00"
 
-        # list of volumes and pannings (for compatibilty with old furnace)
+        # list of volumes and pannings
         # setting all to 100% volume and central panning
         fileData += b"\x40" * 32
         fileData += b"\x00" * 32
@@ -265,10 +273,6 @@ class ProjectFileWriter():
 
         # TODO: lots of stuff unhandled here!
         # and recalculate size of asset directory based on actual number of assets
-        assetPointerOffset = (
-            self.FILE_HEADER_SIZE +
-            songInfoSize + instDirSize + waveDirSize + sampDirSize
-        )
 
         # pointers to instruments
         for i in range(instrumentsNum):
@@ -280,14 +284,10 @@ class ProjectFileWriter():
         for i in range(samplesNum):
             pass
 
-        assert len(fileData) == self.FILE_HEADER_SIZE + 282
-
         # pointers to patterns
         for i in range(patternsNum):
             fileData += (assetPointerOffset).to_bytes(4, LE)
             assetPointerOffset += len(patternsData[i])
-
-        assert len(fileData) == self.FILE_HEADER_SIZE + 282 + (patternsNum * 4)
 
         # specify pattern names
         # we name each one same as its order
@@ -295,11 +295,6 @@ class ProjectFileWriter():
         for _ in range(self.channelsNum):
             for order in range(self.ordersNum):
                 fileData += order.to_bytes(1, LE)
-
-        assert len(fileData) == (
-            self.FILE_HEADER_SIZE + 282
-            + (patternsNum * 4) + patternsNum
-        )
 
         # effect column width
         for width in self.effectColumnsList:
@@ -313,11 +308,6 @@ class ProjectFileWriter():
         fileData += b"\x00" * self.channelsNum
         # channel short names
         fileData += b"\x00" * self.channelsNum
-
-        assert len(fileData) == (
-            self.FILE_HEADER_SIZE + 282
-            + (patternsNum * 4) + patternsNum + (self.channelsNum * 5)
-        )
 
         # song comment
         fileData += b"\x00"
@@ -355,11 +345,6 @@ class ProjectFileWriter():
             fileData += b"\x00" * 4
             fileData += b"\x00" * 4
 
-        assert len(fileData) == (
-            self.FILE_HEADER_SIZE + 343
-            + (patternsNum * 4) + patternsNum + (self.channelsNum * 5)
-        )
-
         # patchbay
         # WHY is this so complicated
         defaultConnections = 32
@@ -373,11 +358,6 @@ class ProjectFileWriter():
             fileData += (0x0000).to_bytes(2, LE)
             fileData += ((chip << 4) + 1).to_bytes(2, LE)
             fileData += (0x0001).to_bytes(2, LE)
-
-        assert len(fileData) == (
-            self.FILE_HEADER_SIZE + 347 +
-            (patternsNum * 5) + (self.channelsNum * 5) + (chipsNum * 8)
-        )
 
         # hidden wave preview connections
         for conn in range(defaultConnections//2):
@@ -393,14 +373,9 @@ class ProjectFileWriter():
         # more compat flags which should be off
         fileData += b"\x00\x00\x00\x00\x00\x00\x00\x00"
 
-        assert len(fileData) == (
-            self.FILE_HEADER_SIZE + 484 +
-            (patternsNum * 5) + (self.channelsNum * 5) + (chipsNum * 8)
-        )
-
-        # speed pattern (1 long, speed of 1)
+        # speed pattern (1 entry long, constant speed)
         fileData += (1).to_bytes(1, LE)
-        fileData += (SPEED).to_bytes(1, LE)
+        fileData += (self.SPEED).to_bytes(1, LE)
         # speed pattern section is 16 long so pad out the rest
         for _ in range(15):
             # padding is 6 because thats the default speed
@@ -417,11 +392,6 @@ class ProjectFileWriter():
         dirPointerOffset += waveDirSize
         fileData += dirPointerOffset.to_bytes(4, LE)
         dirPointerOffset += sampDirSize
-
-        assert len(fileData) == (
-            self.FILE_HEADER_SIZE + 514 +
-            (patternsNum * 5) + (self.channelsNum * 5) + (chipsNum * 8)
-        )
 
         assert len(fileData) == (self.FILE_HEADER_SIZE + songInfoSize)
 

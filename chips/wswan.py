@@ -10,11 +10,13 @@ if TYPE_CHECKING:
 
 # source: https://ws.nesdev.org/wiki/Sound and MAME
 
+
 def wSwanHz(divisor: int) -> float:
     # "The resulting frequency is calculated as follows:
     # sample rate = 3072000 Hz / (2048 - divisor)."
     # octave offset (power of 2) determined experimentally
     return (3072000 / (2048 - divisor)) / (2 ** 5)
+
 
 def voiceLevels(data: int) -> tuple[int, int]:
     # $94 is lLrR; 50% is ignored when the matching 100% bit is set.
@@ -30,7 +32,9 @@ def voiceLevels(data: int) -> tuple[int, int]:
             levels.append(0x0)
     return levels[0], levels[1]
 
-PCM_REFERENCE_NOTE = "C-4" # Verified against Furnace VGM export
+
+PCM_REFERENCE_NOTE = "C-4"  # Verified against Furnace VGM export
+
 
 class WSwan(Chip):
     NAME = "WSwan"
@@ -177,7 +181,8 @@ class WSwan(Chip):
 
     def flushRow(self, ctx: ContextManager):
         for ch in range(self.CHANNELS):
-            isVoice = (ch % self.BASE_CHANNELS == 1) and self.ch2_sample # voice mode
+            isVoice = (ch % self.BASE_CHANNELS ==
+                       1) and self.ch2_sample  # voice mode
             divisor = self.freq_divisors[ch]
             instrument = -1
 
@@ -291,7 +296,8 @@ class WSwan(Chip):
             return
 
         span = self.pcmEnd - self.pcmStart
-        rate = round((len(self.pcmBuffer) - 1) * 44100 / span) if span else 44100
+        rate = round((len(self.pcmBuffer) - 1) *
+                     44100 / span) if span else 44100
 
         data = bytes(self.pcmBuffer)
         self.pcmIndex = self.currentSample(
@@ -311,7 +317,6 @@ class WSwan(Chip):
 
         self.pcmBuffer = bytearray()
         self.pcmStart = None
-
 
     def set_channel_modes(self, data: int, dual: bool, ctx: ContextManager):
         for i, ch in enumerate(self.get_channel_range(dual)):
@@ -375,7 +380,8 @@ class WSwan(Chip):
             case 3:
                 effect = 1
             case _:
-                ctx.debug.write(f"Warning, invalid speaker amplification value {speaker_amplification}! Command was skipped.\n")
+                ctx.debug.write(f"Warning, invalid speaker amplification value {
+                                speaker_amplification}! Command was skipped.\n")
                 return
 
         self.place_effect(
@@ -390,7 +396,8 @@ class WSwan(Chip):
         # "The exact volume levels have not been verified"
         # "This port does not affect the headphone output in any way"
         # so, unimplementable but also does nothing on furnace default settings lol
-        ctx.debug.write(f"Ignored {self.NAME} speaker volume set (value {data:X}) at register 9E\n")
+        ctx.debug.write(f"Ignored {self.NAME} speaker volume set (value {
+                        data:X}) at register 9E\n")
 
     def finishUp(self, ctx: ContextManager):
         self.output_wavetables(ctx)
