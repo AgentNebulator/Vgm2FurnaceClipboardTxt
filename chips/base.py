@@ -299,10 +299,13 @@ class Chip:
                 ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{i:02}.wav"
             ctx.debug.write(f"Sample {i}: {sample.name}, {
                             len(sample.data)} bytes\n")
+
             if os.path.exists(filepath):
                 os.remove(filepath)
+
             with open(filepath, "wb") as wfile:
                 wfile.write(sample.get_sample_data())
+
         ctx.debug.write("-=- End Sample Info -=-\n")
 
     def debugPrintCommand(self, register: int, data: int, dual: bool, ctx: ContextManager):
