@@ -57,6 +57,8 @@ class FurnaceCell():
         self.string: str = string
 
     def __eq__(self, other) -> bool:
+        if other is None:
+            return False
         return self.string == other.string
 
 
@@ -68,7 +70,7 @@ def isBlank(value: FurnaceCell | None) -> bool:
 
 
 class FurnaceNote(FurnaceCell):
-    def __init__(self, string: str, hz: float | None):
+    def __init__(self, string: str, hz: float | None = None):
         # could make a regex for this one too but im not gonna bother rn
         assert len(string) == 3
         super().__init__(string)

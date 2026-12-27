@@ -30,10 +30,9 @@ class ProjectFileWriter():
 
         self.channelsNum: int = len(effectColumns)
         self.ordersNum: int = math.ceil(len(ctx.lines) / PATTERN_SIZE)
-        # TODO: import assets
-        self.instruments: list[bytearray] = []
-        self.wavetables: list[bytearray] = []
-        self.samples: list[bytearray] = []
+        self.instruments: list[bytearray] = ctx.instruments
+        self.wavetables: list[bytearray] = ctx.wavetables
+        self.samples: list[bytearray] = ctx.samples
         self.effectColumnsList: list[int] = effectColumns
 
         self.ctx: ContextManager = ctx
@@ -176,11 +175,13 @@ class ProjectFileWriter():
         return allPatternsData
 
     def write(self):
+        # counts for convenience
         chipsNum = len(self.chipIds)
         instrumentsNum = len(self.instruments)
         wavetablesNum = len(self.wavetables)
         samplesNum = len(self.samples)
 
+        # pattern data
         patternsNum = self.channelsNum * self.ordersNum
         patternsData: list[bytearray] = self.makeAllPatterns()
         assert patternsNum == len(patternsData)
@@ -246,7 +247,6 @@ class ProjectFileWriter():
         # need to write 32 bytes, no matter how many chips
         for i in range(32):
             if i < chipsNum:
-                # TODO: determine chip byte from existing data
                 chipByte = self.chipIds[i]
                 fileData += chipByte.to_bytes(1, LE)
             else:
@@ -271,16 +271,16 @@ class ProjectFileWriter():
         # i grabbed the values from a modern project file and copied them in so it should be right
         fileData += b"\x00\x02\x02\x01\x00\x00\x00\x00\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x01\x01"
 
-        # TODO: lots of stuff unhandled here!
-        # and recalculate size of asset directory based on actual number of assets
-
         # pointers to instruments
         for i in range(instrumentsNum):
-            pass
+            fileData += (assetPointerOffset).to_bytes(4, LE)
+            assetPointerOffset += len(self.instruments[i])
         # pointers to wavetables
         for i in range(wavetablesNum):
-            pass
+            fileData += (assetPointerOffset).to_bytes(4, LE)
+            assetPointerOffset += len(self.wavetables[i])
         # pointers to samples
+        # TODO: support!
         for i in range(samplesNum):
             pass
 
@@ -400,6 +400,18 @@ class ProjectFileWriter():
         fileData += self.makeAssetDir(wavetablesNum)
         fileData += self.makeAssetDir(samplesNum)
 
+        # ASSETS
+        for inst in self.instruments:
+            fileData += inst
+        for wave in self.wavetables:
+            fileData += wave
+        # TODO: sample support!
+        if samplesNum > 0:
+            print(
+                f"{samplesNum} samples skipped when writing Furnace project file."
+                "Please load them in manually."
+            )
+
         # PATTERNS
         for pattern in patternsData:
             fileData += pattern
@@ -412,6 +424,14 @@ class ProjectFileWriter():
 
 
 def getIntOfNoteName(name: str) -> int:
+    # special cases
+    if name == "OFF":
+        return 180
+    elif name == "===":
+        return 181
+    elif name == "REL":
+        return 182
+
     # note below C-0, not supported at the minute
     if name[0].islower():
         return NOTE_OFFSET

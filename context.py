@@ -139,6 +139,11 @@ class ContextManager:
         # keeps track of the last time an effect was triggered in a channel,
         #  and what the argument was. for the sake of de-duplication!
 
+        # for project files
+        self.instruments: list[bytearray] = []
+        self.wavetables: list[bytearray] = []
+        self.samples: list[bytearray] = []
+
     def seedDefaultEffects(self):
         """Furnace starts each chip in a known state, so effects matching that
                 state are redundant til something else changes them."""
@@ -173,7 +178,7 @@ class ContextManager:
 
         oldValue = line.get(index, cell)
 
-        if oldValue != value.string and not isBlank(oldValue):
+        if oldValue != value and not isBlank(oldValue):
             self.collisions[cell] += 1
             self.debug.write(f"WARNING: Overwrote {cell}: {
                 oldValue} with {value.string}!\n")

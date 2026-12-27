@@ -175,7 +175,8 @@ class Chip:
 
     def writeNoteOff(self, channel: int, ctx: ContextManager):
         prev_collisions = ctx.collisions[Cell.NOTE]
-        self.write(channel, Cell.NOTE, "OFF", ctx)
+        noteClass = FurnaceNote("OFF")
+        self.write(channel, Cell.NOTE, noteClass, ctx)
 
         # TODO: bad janky hack to prevent note off from inflating collision count
         if ctx.collisions[Cell.NOTE] != prev_collisions:
@@ -241,14 +242,17 @@ class Chip:
 
         filepath = f"{
             ctx.instrument_dir}/{ctx.song_name} - {self.variantName}_{inst:02}.fui"
-        data = instrument.get_instrument_data(ctx)
+        fileData = instrument.get_instrument_data(ctx, file=True)
 
         # overwrite previous files
         if os.path.exists(filepath):
             os.remove(filepath)
 
         with open(filepath, 'wb') as ifile:
-            ifile.write(data)
+            ifile.write(fileData)
+
+        furData = instrument.get_instrument_data(ctx, file=False)
+        ctx.instruments.append(furData)
 
         ctx.debug.write(f"-=- End Instrument {inst} -=-\n")
 
@@ -267,14 +271,17 @@ class Chip:
             filepath = f"{
                 ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{i:02}.fuw"
             ctx.debug.write(f"Wavetable: {i}\n")
-            data = inst.get_wavetable_data()
+            fileData = inst.get_wavetable_data(file=True)
 
             # overwrite previous files
             if os.path.exists(filepath):
                 os.remove(filepath)
 
             with open(filepath, 'wb') as wfile:
-                wfile.write(data)
+                wfile.write(fileData)
+
+            furData = inst.get_wavetable_data(file=False)
+            ctx.wavetables.append(furData)
 
         ctx.debug.write("-=- End Wavetable Info -=-\n")
 

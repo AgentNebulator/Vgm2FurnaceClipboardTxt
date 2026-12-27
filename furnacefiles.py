@@ -62,15 +62,28 @@ class Instrument:
             (name, tuple(value) if isinstance(value, list) else value)
             for name, value in sorted(self.__dict__.items()))
 
-    def get_instrument_data(self, ctx: ContextManager) -> bytearray:
+    def get_instrument_data(self, ctx: ContextManager, file: bool = True) -> bytearray:
         # SOURCE: https://github.com/tildearrow/furnace/blob/master/papers/newIns.md
-        data = bytearray(self.MAGIC)
+
+        # get this first so we can accurately record the size field
+        featuralData = bytearray()
+        for code, payload in self.features(ctx):
+            featuralData += code
+            featuralData += len(payload).to_bytes(2, "little")
+            featuralData += payload
+
+        data = bytearray()
+        if file:
+            data += self.MAGIC
+        else:
+            # TODO: does this change on Furnace-B? it shouldn't but idk
+            data += "INS2"
+            data += len(featuralData).to_bytes(4, "little")
+
         data += self.VERSION.to_bytes(2, "little")
         data += self.TYPE.to_bytes(2, "little")
-        for code, payload in self.features(ctx):
-            data += code
-            data += len(payload).to_bytes(2, "little")
-            data += payload
+        data += featuralData
+
         return data
 
 
@@ -90,7 +103,7 @@ class Wavetable:
         self.maximum = maximum          # chip-specific
         self.name = name
 
-    def get_wavetable_data(self) -> bytearray:
+    def get_wavetable_data(self, file: bool = True) -> bytearray:
         # get the data to write to a file from the raw samples
         length = len(self.samples)
         body = bytearray()
@@ -100,10 +113,15 @@ class Wavetable:
         body += self.maximum.to_bytes(4, "little")  # maximum amplitude
         for sample in self.samples:
             body += sample.to_bytes(4, "little")  # one 4-byte int each
+
         data = bytearray()  # the data to write
-        data += b"-Furnace waveta-"  # 16-byte magic
-        data += DIV_ENGINE_VERSION.to_bytes(2, "little")
-        data += (0).to_bytes(2, "little")  # reserved
+
+        if file:
+            # file-only header data
+            data += b"-Furnace waveta-"  # 16-byte magic
+            data += DIV_ENGINE_VERSION.to_bytes(2, "little")
+            data += (0).to_bytes(2, "little")  # reserved
+
         data += b"WAVE"
         data += len(body).to_bytes(4, "little")  # block size
         data += body
