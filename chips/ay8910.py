@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import enum
+from enum import IntEnum
 from typing import TYPE_CHECKING
 from chips.base import Chip, bit
 from furnacehelper import hzToNoteName
@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from context import ContextManager
 
 # register id's
-class ayReg(enum.IntEnum):
+class ayReg(IntEnum):
     AY_AFINE    = 0x00,
     AY_ACOARSE  = 0x01,
     AY_BFINE    = 0x02,
@@ -40,7 +40,7 @@ class ayReg(enum.IntEnum):
     AY_NOISEOR  = 0x1a,
     AY_TEST     = 0x1f
 
-class CONFIG_T(enum.IntEnum):
+class CONFIG_T(IntEnum):
     PSG_DEFAULT = 0x0,
     PSG_PIN26_IS_CLKSEL = 0x1,
     PSG_HAS_INTERNAL_DIVIDER = 0x2,
