@@ -11,12 +11,16 @@ if TYPE_CHECKING:
 # This clutters up the debug like crazy, disabling it
 SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG = False
 
+# It doesn't matter that this is different from 260, the format is the same
+DIV_INSTRUMENT_VERSION = 232
+
+def signed8(data: int) -> int:
+    # reinterpret an unsigned byte as signed, like an (int8_t) cast in C
+    return (data ^ 0x80) - 0x80
+
 def bit(data: int, bitIndex: int) -> int:
     # Helper method based off a similar one from MAME
     return (data >> bitIndex) & 1
-
-# TODO shouldn't this be 260? not changing it cuz im scared of breaking stuff lol
-DIV_INSTRUMENT_VERSION = 232
 
 def macroBlock(code: int, values: list[int], wordSize: int = 2,
                loop: int = 0xFF, release: int = 0xFF, speed: int = 1) -> bytearray:
@@ -75,6 +79,14 @@ class Instrument:
             data += payload
         return data
 
+class SampleInstrument(Instrument):
+    TYPE = 4   # DIV_INS_AMIGA — Furnace's "Generic Sample"
+
+    def __init__(self, sampleIndex: int):
+        self.sampleIndex = sampleIndex
+
+    def features(self, ctx) -> list[tuple[bytes, bytearray]]:
+        return [sampleFeature(self.sampleIndex)]
 
 class Wavetable:
     def __init__(self, samples: list[int], maximum: int, name: str = ""):
@@ -102,7 +114,7 @@ class Wavetable:
         return data
 
 class Sample:
-    def __init__(self, data: bytes, name: str, rate: int = 26320):
+    def __init__(self, data: bytes, name: str, rate: int):
         self.data = data
         self.name = name
         self.rate = rate
@@ -115,11 +127,6 @@ class Sample:
             wfile.setframerate(self.rate)
             wfile.writeframes(self.data)
         return buffer.getvalue()
-
-def signed8(data: int) -> int:
-    # reinterpret an unsigned byte as signed, like a (int8_t) cast in C
-    return (data ^ 0x80) - 0x80
-
 
 BASE_FURNACE_DEFAULT_EFFECTS: set[str] = {"E580"}
 BASE_PERSISTENT_EFFECTS: set[str] = {"08", "E5"}  # Effects for de-dupeing
@@ -194,15 +201,15 @@ class Chip:
         dualChannels = self.BASE_CHANNELS * dual
         return [c for c in range(dualChannels, self.BASE_CHANNELS+dualChannels)]
 
-    def write(self, channel: int, cell: Cell, data: str, ctx: ContextManager):
-        ctx.writeCell((self.NAME, channel), cell, data)
+    def write(self, channel: int, cell: Cell, data: str, ctx: ContextManager, line=None):
+        ctx.writeCell((self.NAME, channel), cell, data, line)
 
-    def writeNote(self, channel: int, noteName: str, ctx: ContextManager, instrument=-1):
+    def writeNote(self, channel: int, noteName: str, ctx: ContextManager, instrument=-1, line=None):
         # Writes a note manually
-        self.write(channel, Cell.NOTE, f"{noteName}", ctx)
+        self.write(channel, Cell.NOTE, f"{noteName}", ctx, line)
         if instrument >= 0:
             # Could possibly put the instrument part into a different function, not sure if needed.
-            self.write(channel, Cell.INSTRUMENT, f"{instrument:02X}", ctx)
+            self.write(channel, Cell.INSTRUMENT, f"{instrument:02X}", ctx, line)
 
     def applyDetune(self, channel: int, detune: int | None, ctx: ContextManager):
         if detune is None:
@@ -379,12 +386,13 @@ class Chip:
             self.WRITTEN_INSTRUMENTS[channel] = True
         return self.INSTRUMENT_NUMS[channel]
 
-    def currentSample(self, key: Hashable, data: bytes, name: str) -> int:
+    def currentSample(self, key: Hashable, data: bytes, name: str,
+                      rate: int = 26320) -> int:
         number = self.SAMPLE_CACHE.get(key)
         if number is None:
             number = len(self.samples)
             self.SAMPLE_CACHE[key] = number
-            self.samples.append(Sample(data, name))
+            self.samples.append(Sample(data, name, rate))
         return number
     
     def parse_data_block(self, blockType: int, payload: bytes, ctx: ContextManager):

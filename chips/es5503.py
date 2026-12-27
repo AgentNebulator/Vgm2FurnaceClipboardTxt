@@ -1,6 +1,6 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
-from chips.base import Chip, Instrument, sampleFeature
+from chips.base import Chip, SampleInstrument
 from furnacehelper import hzToNoteName
 
 # ES5503 is not actually supported by mainline Furnace. This code is written to fit LTVA1's "Furnace-B" fork.
@@ -33,18 +33,17 @@ def es5503Feature(oscMode: int, softpan: bool = False,
                              | (int(softpan) << 5)
                              | (int(phaseReset) << 4)])
 
-class ES5503Instrument(Instrument):
+class ES5503Instrument(SampleInstrument):
     TYPE = 56
     MAGIC = b"FINB" # Furnace-B's own magic
     VERSION = 216   # Furnace B's DIV_ENGINE_VERSION
 
     def __init__(self, sampleIndex: int, oscMode: int):
-        self.sampleIndex = sampleIndex
+        super().__init__(sampleIndex)
         self.oscMode = oscMode
 
-    def features(self, ctx) -> list[tuple[bytes, bytearray]]:
-        return [sampleFeature(self.sampleIndex), es5503Feature(self.oscMode)]
-
+    def features(self, ctx):
+        return super().features(ctx) + [es5503Feature(self.oscMode)]
 
 class ES5503(Chip):
     NAME = "ES5503" # Apple IIgs
@@ -144,8 +143,9 @@ class ES5503(Chip):
         end = data.find(0)
         if end >= 0:
             data = data[:end]
+        rate = round((self.CLOCK_SPEED / 8) / (self.m_oscsenabled + 2))
         return self.currentSample((start, len(data)), data,
-                                  f"{self.NAME} {start:05X}+{len(data)}")
+                                  f"{self.NAME} {start:05X}+{len(data)}", rate)
 
     def flushRow(self, ctx: ContextManager):
         self.writeEffect(0, 0x11, self.m_oscsenabled, ctx)

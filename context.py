@@ -114,6 +114,7 @@ class ContextManager:
                 if not os.path.exists(instDir):
                     os.mkdir(instDir)
 
+        self.samplePosition = 0
         self.totalSamples = int.from_bytes(self.headers[0x18:0x1C], "little")
 
         self.currentLine = FurnaceLine(self.totalChannels)
@@ -143,9 +144,12 @@ class ContextManager:
                 self.defaultEffects[(column, default[0:2])] = default
                 self.lastEffect[(column, default[0:2])] = default
 
-    def writeCell(self, channel: tuple[str, int], cell: Cell, value: str):
+    def writeCell(self, channel: tuple[str, int], cell: Cell, value: str, line=None):
         # Add value to the current row at a given position
         index = self.channelColumn[channel]
+
+        if line is None:
+            line = self.currentLine
 
         if cell is Cell.EFFECT:
             chipName, _ = channel
@@ -158,19 +162,19 @@ class ContextManager:
                 self.lastEffect[key] = value
 
             effectClass = FurnaceEffect(value)
-            self.currentLine.addEffect(index, effectClass)
+            line.addEffect(index, effectClass)
             return
 
-        oldValue = self.currentLine.get(index, cell)
+        oldValue = line.get(index, cell)
 
         if oldValue != value and not isBlank(oldValue):
             self.collisions[cell] += 1
             self.debug.write(f"WARNING: Overwrote {cell}: {
                 oldValue} with {value}!\n")
 
-        self.debug.write(self.currentLine.debugString() + "\n")
+        self.debug.write(line.debugString() + "\n")
 
-        self.currentLine.set(index, cell, value)
+        line.set(index, cell, value)
 
     def isFirstRow(self) -> bool:
         return len(self.lines) == 0

@@ -130,6 +130,8 @@ def main():
             context.endRow()
             nextRowSample += SAMPLES_PER_ROW
 
+        context.samplePosition = samplePosition
+
         relevantChip = COMMAND_TO_CHIP.get(command)
         if relevantChip not in context.chips:
             relevantChip = CHIP_NAME_ALIASES.get(relevantChip)
