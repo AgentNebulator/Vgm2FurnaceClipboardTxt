@@ -8,7 +8,7 @@ import os
 
 from vgmtables import COMMAND_TO_CHIP, vgmOperandCount
 from context import ContextManager
-from filewriter import ProjectFileWriter
+from filewriter import makeFurFile
 
 
 def parseArguments():
@@ -45,6 +45,7 @@ def main():
             f"Samples per row must be a positive number!"
             f" (input was {SAMPLES_PER_ROW}) "
         )
+    isPal = arguments.pal
 
     debugOn: bool = arguments.debug
     preferFiles: bool = arguments.prefer_files
@@ -56,9 +57,15 @@ def main():
         debugPath = ""
 
     instDir: str = os.path.splitext(outputPath)[0] + "_instruments"
+    furFilePath = os.path.splitext(outputPath)[0] + ".fur"
 
-    context = ContextManager(inputPath, outputPath,
-                             debugPath, instDir, preferFiles)
+    # TODO: maybe passing in this many variables indicates more stuff
+    # should be processed directly inside ContextManager,
+    # or maybe there's another solution
+    context = ContextManager(
+        inputPath, outputPath, debugPath, furFilePath,
+        instDir, preferFiles, isPal
+    )
 
     # skip to values
     context.input.seek(0)
@@ -165,8 +172,7 @@ def main():
     for chip in context.chips.values():
         chip.finishUp(context)
 
-    # TODO: REMEMBER TO UPDATE THIS!!!!!
-    ProjectFileWriter(context).write()
+    makeFurFile(effectColumns, context)
 
     context.close()
 

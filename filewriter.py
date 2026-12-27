@@ -1,4 +1,5 @@
 import struct
+import math
 from typing import TYPE_CHECKING
 from furnacehelper import PROJECT_FILE_FORMAT_VER, PATTERN_SIZE, FurnaceLine, FurnaceChannel, Cell
 
@@ -17,18 +18,19 @@ class ProjectFileWriter():
 
     FILE_HEADER_SIZE = 32
 
-    def __init__(self, ctx: ContextManager):
+    def __init__(self, effectColumns: list[int], ctx: ContextManager):
         # TODO: get these from context
-        self.ntsc: bool = True
+        self.pal: bool = ctx.pal
         self.chips: list[int] = [0x96]
-        self.channelsNum: int = 4
-        self.ordersNum: int = 5
+        self.channelsNum: int = len(effectColumns)
+        self.ordersNum: int = math.ceil(len(ctx.lines) / PATTERN_SIZE)
         self.instruments: list[bytearray] = []
         self.wavetables: list[bytearray] = []
         self.samples: list[bytearray] = []
-        self.effectColumnsList: list[int] = [2, 1, 1, 1]
+        self.effectColumnsList: list[int] = effectColumns
 
         self.ctx: ContextManager = ctx
+        self.furPath = ctx.furFilePath
 
     def makeFileHeader(self) -> bytearray:
         headerData = bytearray(b"-Furnace module-")
@@ -61,9 +63,11 @@ class ProjectFileWriter():
 
         return assetDirData
 
-    def generatePatternData(self, patternLines: list[FurnaceChannel]) -> bytearray:
+    def patternHelper(self, patternLines: list[FurnaceChannel]) -> bytearray:
         patternData = bytearray()
         for line in patternLines:
+            # print(line.debug())
+
             if line.isBlank():
                 # write an empty row
                 # not using the "skip x rows" value for simplicity
@@ -86,8 +90,8 @@ class ProjectFileWriter():
                 (anyEffectsPresent and effectsNum > 4)
 
             combinedBits = (
-                noteBit & instBit & volBit
-                & baseEffectBits & lowExtEffectBit & hiExtEffectBit
+                noteBit | instBit | volBit
+                | baseEffectBits | lowExtEffectBit | hiExtEffectBit
             )
             patternData += combinedBits.to_bytes(1, LE)
 
@@ -97,28 +101,24 @@ class ProjectFileWriter():
                 effect1Bits = 0b0000_1100 * (effectsNum >= 2)
                 effect2Bits = 0b0011_0000 * (effectsNum >= 3)
                 effect3Bits = 0b1100_0000 * (effectsNum >= 4)
-                lowExtBits = effect0Bits & effect1Bits & effect2Bits & effect3Bits
+                lowExtBits = effect0Bits | effect1Bits | effect2Bits | effect3Bits
                 patternData += lowExtBits.to_bytes(1, LE)
             if hiExtEffectBit:
                 effect4Bits = 0b0000_0011 * (effectsNum >= 5)
                 effect5Bits = 0b0000_1100 * (effectsNum >= 6)
                 effect6Bits = 0b0011_0000 * (effectsNum >= 7)
                 effect7Bits = 0b1100_0000 * (effectsNum >= 8)
-                hiExtBits = effect4Bits & effect5Bits & effect6Bits & effect7Bits
+                hiExtBits = effect4Bits | effect5Bits | effect6Bits | effect7Bits
                 patternData += hiExtBits.to_bytes(1, LE)
 
             if noteBit:
                 # TODO: handle this
-                patternData += b"\x00"
+                patternData += b"\x75"
 
             if instBit:
-                # the rust programmer in me hates the string conversion
-                # ill figure out a better solution later
-                patternData += int(line[Cell.INSTRUMENT].string,
-                                   16).to_bytes(1, LE)
+                patternData += line[Cell.INSTRUMENT].getInt().to_bytes(1, LE)
             if volBit:
-                patternData += int(line[Cell.VOLUME].string,
-                                   16).to_bytes(1, LE)
+                patternData += line[Cell.VOLUME].getInt().to_bytes(1, LE)
 
             for effect in line[Cell.EFFECT]:
                 effectType, effectValue = effect.getInts()
@@ -143,22 +143,24 @@ class ProjectFileWriter():
             for i in range(len(self.ctx.lines[0].channels))
         ]
 
-        for channelLines in channels:
+        for ch, channelLines in enumerate(channels):
             chunkedLines = [
                 channelLines[i:i + PATTERN_SIZE]
                 for i in range(0, len(channelLines), PATTERN_SIZE)
             ]
 
-            for i, patternLines in enumerate(chunkedLines):
-                print(patternLines)
+            for index, patternLines in enumerate(chunkedLines):
+                # print("channel", ch, "pattern", index)
                 patternsNum += 1
-                patternData = self.generatePatternData(patternLines)
+                patternData = self.patternHelper(patternLines)
 
                 newPattern = bytearray(b"PATN")
                 newPattern += (5 + len(patternData)
-                               ).to_bytes(4, LE)  # size
-                newPattern += b"\x00"  # subsong (first one)
-                newPattern += i.to_bytes(1, LE)  # channel
+                               ).to_bytes(4, LE)     # size
+                newPattern += b"\x00"                # subsong (first one)
+                newPattern += ch.to_bytes(1, LE)     # channel
+                newPattern += index.to_bytes(2, LE)  # pattern index
+                newPattern += b"\x00"                # name (empty obvs)
                 newPattern += patternData
 
                 allPatternsData.append((newPattern))
@@ -173,8 +175,6 @@ class ProjectFileWriter():
 
         patternsNum = self.channelsNum * self.ordersNum
         patternsData: list[bytearray] = self.makeAllPatterns()
-        print(patternsNum)
-        print(len(patternsData))
         assert patternsNum == len(patternsData)
 
         SPEED = 1
@@ -193,8 +193,13 @@ class ProjectFileWriter():
 
         # SONG INFO
 
-        # TODO: calculate this correctly!
-        songInfoSize = 562
+        songInfoSize = (
+            514 +  # manually calculated
+            (patternsNum * 5) + (self.channelsNum * 5) + (chipsNum * 8) +
+            # TODO: verify this part once these are implemented
+            (instrumentsNum * 4) + (wavetablesNum * 4) + (samplesNum * 4)
+        )
+
         fileData += b"INFO"
         fileData += songInfoSize.to_bytes(4, LE)
 
@@ -206,12 +211,11 @@ class ProjectFileWriter():
 
         # ticks per second
         # TODO: What Does This Even Do? (dj-khaled.jpg)
-        # i tried changing base tempo to PAL 125 and this stayed the same
-        # maybe it should always be the ntsc value?
-        if self.ntsc:
-            tps = struct.pack('<f', 60.0)
-        else:
+        # i tried changing Base Tempo to PAL's 125 and this stayed the same
+        if self.pal:
             tps = struct.pack('<f', 50.0)
+        else:
+            tps = struct.pack('<f', 60.0)
         fileData += tps
 
         fileData += (256).to_bytes(2, LE)      # pattern length
@@ -242,6 +246,8 @@ class ProjectFileWriter():
         # we might have to modify this in the future but for now thankfully not
         fileData += b"\x00" * 128
 
+        assert len(fileData) == self.FILE_HEADER_SIZE + 256
+
         fileData += b"\x00"  # song name
         fileData += b"\x00"  # song author
         fileData += struct.pack('<f', 440.0)  # A4 tuning
@@ -267,17 +273,26 @@ class ProjectFileWriter():
         for i in range(samplesNum):
             pass
 
+        assert len(fileData) == self.FILE_HEADER_SIZE + 282
+
         # pointers to patterns
         for i in range(patternsNum):
             fileData += (assetPointerOffset).to_bytes(4, LE)
             assetPointerOffset += len(patternsData[i])
 
+        assert len(fileData) == self.FILE_HEADER_SIZE + 282 + (patternsNum * 4)
+
         # specify pattern names
         # we name each one same as its order
         # order 00 filled with 00 patterns, 01 with 01, and so forth
-        for order in range(self.ordersNum):
-            for _ in range(self.channelsNum):
+        for _ in range(self.channelsNum):
+            for order in range(self.ordersNum):
                 fileData += order.to_bytes(1, LE)
+
+        assert len(fileData) == (
+            self.FILE_HEADER_SIZE + 282
+            + (patternsNum * 4) + patternsNum
+        )
 
         # effect column width
         for width in self.effectColumnsList:
@@ -291,6 +306,11 @@ class ProjectFileWriter():
         fileData += b"\x00" * self.channelsNum
         # channel short names
         fileData += b"\x00" * self.channelsNum
+
+        assert len(fileData) == (
+            self.FILE_HEADER_SIZE + 282
+            + (patternsNum * 4) + patternsNum + (self.channelsNum * 5)
+        )
 
         # song comment
         fileData += b"\x00"
@@ -328,6 +348,11 @@ class ProjectFileWriter():
             fileData += b"\x00" * 4
             fileData += b"\x00" * 4
 
+        assert len(fileData) == (
+            self.FILE_HEADER_SIZE + 343
+            + (patternsNum * 4) + patternsNum + (self.channelsNum * 5)
+        )
+
         # patchbay
         # WHY is this so complicated
         defaultConnections = 32
@@ -341,6 +366,11 @@ class ProjectFileWriter():
             fileData += (0x0000).to_bytes(2, LE)
             fileData += ((chip << 4) + 1).to_bytes(2, LE)
             fileData += (0x0001).to_bytes(2, LE)
+
+        assert len(fileData) == (
+            self.FILE_HEADER_SIZE + 347 +
+            (patternsNum * 5) + (self.channelsNum * 5) + (chipsNum * 8)
+        )
 
         # hidden wave preview connections
         for conn in range(defaultConnections//2):
@@ -356,11 +386,16 @@ class ProjectFileWriter():
         # more compat flags which should be off
         fileData += b"\x00\x00\x00\x00\x00\x00\x00\x00"
 
+        assert len(fileData) == (
+            self.FILE_HEADER_SIZE + 484 +
+            (patternsNum * 5) + (self.channelsNum * 5) + (chipsNum * 8)
+        )
+
         # speed pattern (1 long, speed of 1)
         fileData += (1).to_bytes(1, LE)
         fileData += (SPEED).to_bytes(1, LE)
         # speed pattern section is 16 long so pad out the rest
-        for _ in range(16-SPEED):
+        for _ in range(15):
             # padding is 6 because thats the default speed
             fileData += b"\x06"
 
@@ -376,6 +411,11 @@ class ProjectFileWriter():
         fileData += dirPointerOffset.to_bytes(4, LE)
         dirPointerOffset += sampDirSize
 
+        assert len(fileData) == (
+            self.FILE_HEADER_SIZE + 514 +
+            (patternsNum * 5) + (self.channelsNum * 5) + (chipsNum * 8)
+        )
+
         assert len(fileData) == (self.FILE_HEADER_SIZE + songInfoSize)
 
         # ASSET DIRECTORIES
@@ -387,8 +427,13 @@ class ProjectFileWriter():
         for pattern in patternsData:
             fileData += pattern
 
-        print(fileData)
-        print(len(fileData))
+        # print(fileData)
+        # print(len(fileData))
 
-        with open("test.fur", 'wb') as testfile:
-            testfile.write(fileData)
+        with open(self.furPath, 'wb') as outputFile:
+            outputFile.write(fileData)
+
+
+def makeFurFile(effectColumns: list[int], ctx: ContextManager):
+    writer = ProjectFileWriter(effectColumns, ctx)
+    writer.write()

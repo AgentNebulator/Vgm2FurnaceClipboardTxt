@@ -172,6 +172,15 @@ class FurnaceChannel:
             and not self.effects
         )
 
+    def debug(self) -> str:
+        return (
+            f"note: {self.note.string if self.note is not None else "blank"},"
+            f"inst: {
+                self.instrument.string if self.instrument is not None else "blank"},"
+            f"vol: {self.volume.string if self.volume is not None else "blank"},"
+            f"effects: {[e.string for e in self.effects]}"
+        )
+
 
 class FurnaceLine:
     def __init__(self, channels: int):
