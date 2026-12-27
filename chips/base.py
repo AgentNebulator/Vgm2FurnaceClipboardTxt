@@ -81,8 +81,6 @@ class Chip:
         self.samples: list[Sample] = []
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
-        # TODO: There's a lot of reused code in the subclass implementations, maybe there could be a shared wrapper
-        #  that calls stuff like dualSanityCheck and gets the register and data from operands?
         raise NotImplementedError(
             f"{type(self).__name__} has no parse_command yet")
 
