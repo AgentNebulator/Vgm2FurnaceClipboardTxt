@@ -207,8 +207,7 @@ class ProjectFileWriter():
         songInfoSize = (
             514 +  # manually calculated
             (patternsNum * 5) + (self.channelsNum * 5) + (chipsNum * 8) +
-            # TODO: verify this part once these are implemented
-            (instrumentsNum * 4) + (wavetablesNum * 4) + (samplesNum * 4)
+            (instrumentsNum * 4) + (wavetablesNum * 4)  # + (samplesNum * 4)
         )
 
         assetPointerOffset = (

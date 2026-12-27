@@ -39,7 +39,7 @@ INSTRUMENT_EFFECT_THRESHOLD = 2
 
 
 class OPNInstrument(Instrument):
-    TYPE = 1 # FM
+    TYPE = 1  # FM
 
     def __init__(self):
         self.detune = [0, 0, 0, 0]
@@ -127,6 +127,7 @@ class OPNInstrument(Instrument):
 
         return [(b"FM", payload)]
 
+
 class SSGMode(StrEnum):
     TONE = auto()
     NOISE = auto()
@@ -135,7 +136,9 @@ class SSGMode(StrEnum):
 
 class YM2203(Chip):
     NAME = "YM2203"
-    FURNACE_CHIP_ID = 0x10
+    # dude the docs say this is 10
+    # why is it 8D????
+    FURNACE_CHIP_ID = 0x8D
 
     INSTRUMENT_OUTPUT = True
 
@@ -166,8 +169,6 @@ class YM2203(Chip):
         self.fm_channels = [0, 1, 2] + ([6, 7, 8] if self.DUAL else [])
         self.fm_instruments: list[OPNInstrument] = [
             OPNInstrument() for _ in range(self.CHANNELS)]
-
-
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         register = operands[0]
@@ -332,8 +333,6 @@ class YM2203(Chip):
         effect = (shape << 4) + int(env_active)
 
         self.place_effect(channels, 0x22, effect, ctx)
-
-
 
     def write_fm_note(self, ch: int, _dual: bool, ctx: ContextManager):
         inst = self.currentInstrument(ch, self.fm_instruments[ch], ctx)

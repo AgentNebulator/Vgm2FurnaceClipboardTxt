@@ -77,7 +77,7 @@ class Instrument:
             data += self.MAGIC
         else:
             # TODO: does this change on Furnace-B? it shouldn't but idk
-            data += "INS2"
+            data += b"INS2"
             data += len(featuralData).to_bytes(4, "little")
 
         data += self.VERSION.to_bytes(2, "little")
@@ -134,12 +134,14 @@ class Sample:
         self.name = name
         self.rate = rate
 
-    def get_sample_data(self) -> bytes:
+    def get_sample_data(self, file: bool = True) -> bytes:
         buffer = io.BytesIO()
+
         with wave.open(buffer, "wb") as wfile:
             wfile.setnchannels(1)
             # 8-bit, which the WAV spec defines as unsigned
             wfile.setsampwidth(1)
             wfile.setframerate(self.rate)
             wfile.writeframes(self.data)
+
         return buffer.getvalue()
