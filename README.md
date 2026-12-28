@@ -24,13 +24,7 @@ Currently supports:
 We may incorporate a few more chips, with a focus on ones that don't have other good tools
 ...and excluding ones where it doesn't make sense to make rips in a tracker at all (looking at you, Genesis)!
 
-Most notable inaccuracies:
-- HuC6280 has weird buggy noise, so you may want to replace it with a rendered stem in your rip.
-- HuC6280 has no sample support.
-- VSU is very buggy especially with note lengths, you should adjust those by ear.
-- WonderSwan samples are a bit buggy.
-
-See the Issues tab for a list of other known bugs.
+The most notable inaccuracies and bugs are listed on the Issues page on GitHub. If you run into any of these, we recommend either using a rendered stem to replace the part in your rip and/or fixing accuracy issues by ear.
 
 ES5503 (Apple IIgs) requires LTVA1's Furnace-B fork.
 You can find that here: https://github.com/LTVA1/furnace/releases/tag/nightly-build
