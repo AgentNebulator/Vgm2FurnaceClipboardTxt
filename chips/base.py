@@ -264,6 +264,9 @@ class Chip:
             )
 
     def write_sample_files(self, ctx: ContextManager):
+        if not self.samples:
+            return
+        os.makedirs(ctx.assetDir, exist_ok=True)
         ctx.debug.write("-=- Sample Info -=-\n")
         for i, sample in enumerate(self.samples):
             # don't care about legacy behavior here until samples are properly imported
