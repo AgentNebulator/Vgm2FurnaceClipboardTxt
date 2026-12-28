@@ -25,7 +25,7 @@ class ContextManager:
             INPUT_HAS_VGZ_EXTENSION = inputPath.endswith(".vgz")
             INPUT_IS_ZIPPED = probe.read(
                 2) == b"\x1f\x8b"   # gzip magic, RFC 1952
-            if INPUT_IS_ZIPPED and not INPUT_HAS_VGZ_EXTENSION:
+            if INPUT_IS_ZIPPED and not INPUT_HAS_VGZ_EXTENSION: # yes this actually happened once while testing
                 print("Warning: This is a gzipped VGM file, but it does not have the proper VGM extension! "
                       "This program will account for that, but if your file doesn't get properly parsed by "
                       "other programs, that's probably why. You should rename your file to have the extension "
@@ -59,12 +59,12 @@ class ContextManager:
             debugPath, "w") if debugPath else open(os.devnull, "w")
 
         # the chips will handle this
-        self.assetDir = assetDir
+        self.assetDir: str = assetDir
 
         # other output configuration
-        self.furFilePath = furFilePath
-        self.pal = isPal
-        self.legacy = isLegacy
+        self.furFilePath: str = furFilePath
+        self.pal: bool = isPal
+        self.legacy: bool = isLegacy
 
         self.headers = self.input.read(256)
 
@@ -165,7 +165,7 @@ class ContextManager:
                 self.defaultEffects[(column, default[0:2])] = default
                 self.lastEffect[(column, default[0:2])] = default
 
-    def writeCell(self, channel: tuple[str, int], cell: Cell, value: FurnaceCell, line=None):
+    def writeCell(self, channel: tuple[str, int], cell: Cell, value: FurnaceCell, line: FurnaceLine = None):
         # Add value to the current row at a given position
         index = self.channelColumn[channel]
 
@@ -197,6 +197,7 @@ class ContextManager:
 
         line.set(index, cell, value)
 
+    @property
     def isFirstRow(self) -> bool:
         return len(self.lines) == 0
 
@@ -240,7 +241,7 @@ class ContextManager:
         else:
             self.debug.write("Line written.\n")
 
-        if len(self.lines) == 0:
+        if self.isFirstRow:
             self.stripDefaultEffects(self.currentLine)
 
         self.lines.append(self.currentLine)
@@ -300,15 +301,13 @@ def generateChannels(rawClocks: dict[str, int]) -> tuple[dict[tuple[str, int], i
 
         furnaceChipInfo = VGM_TO_FURNACE.get(chipName)
         if furnaceChipInfo is None:
-            if chipName == "ES5503":
-                print(f"{chipName} is not supported by Furnace, but it is supported by the fork Furnace-B. "
-                      f"See the README for a link to Furnace-B!")
-                furnaceChipInfo = ("ES5503", 0xd2, 32)
-            else:
-                print(f"{chipName} is not supported by Furnace! It will be skipped.")
-                continue  # Furnace has no equivalent; it gets no columns
+            print(f"{chipName} is not supported by Furnace! It will be skipped.")
+            continue  # Furnace has no equivalent; it gets no columns
+        if furnaceChipInfo.fork is not None:
+            print(f"{chipName} is not supported by mainline Furnace, but the fork "
+                  f"{furnaceChipInfo.fork} supports it. See the README for details and a link!")
 
-        furnaceEnum, furnaceId, channelCount = furnaceChipInfo
+        channelCount = furnaceChipInfo.channels
         if rawClocks[chipName] & 0x40000000:  # bit 30 marks a dual chip
             channelCount *= 2
 
