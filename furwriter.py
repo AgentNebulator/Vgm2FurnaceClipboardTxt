@@ -19,7 +19,7 @@ LE = "little"
 NOTE_OFFSET = 60
 
 
-class ProjectFileWriter():
+class ProjectFileWriter:
     # source https://github.com/tildearrow/furnace/blob/master/papers/format.md
     # and manually analyzing a project file i made
     # having to use mostly the old formats here for compatibility with non-dev version
@@ -210,8 +210,8 @@ class ProjectFileWriter():
         # so it would be inconvenient
 
         songInfoSize = (
-            514 +  # manually calculated
-            (patternsNum * 5) + (self.channelsNum * 5) + (chipsNum * 8) +
+            502 +  # manually calculated
+            (patternsNum * 5) + (self.channelsNum * 5) + (chipsNum * 20) +
             (instrumentsNum * 4) + (wavetablesNum * 4)  # + (samplesNum * 4)
         )
 
