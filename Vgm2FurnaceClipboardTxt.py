@@ -17,17 +17,18 @@ def parseArguments():
     parser.add_argument("input",
                         help="Path to the .vgm or .vgz file.")
     parser.add_argument("-o", "--output",
-                        help="Where to write the clipboard (and debug) text "
-                             "(default: the input path with .txt appended).")
+                        help="The path to write the output files to "
+                             "(default: same directory and filename as the input).")
     parser.add_argument("--pal", action="store_true",
-                        help="50 Hz timing, 882 samples per row (default: NTSC 60 Hz, 735)")
+                        help="50 Hz timing, 882 samples per row (default: NTSC 60Hz, 735 samples).")
     parser.add_argument("--debug", action="store_true",
                         help="Also write a trace of every chip write and row boundary in a separate file.")
     parser.add_argument("--samples-per-row", type=int,
-                        help="Samples to store per row. If a song has crazy arpeggios you may want it to be smaller (default 882 or 735 with pal)")
+                        help="Samples to store per row. If a song has crazy arpeggios you may want it to be smaller (default 882, or 735 with pal).")
     parser.add_argument("--legacy", action="store_true",
                         help="Enable legacy clipboard writing mode. Use this if the .fur output is bugged.")
     # TODO: currently does nothing, commented out until instrument switching behavior is fixed
+
     # parser.add_argument("--prefer-files", action="store_true",
     #                     help="For chips which create .fui instruments, instead of adding a Furnace effect when a parameter changes, create a new instrument file. If your VGM switches instruments often, this is probably preferable.")
     return parser.parse_args()
@@ -55,20 +56,20 @@ def main():
     # preferFiles: bool = arguments.prefer_files
 
     inputPath = arguments.input
-    outputPath: str = arguments.output or (inputPath + ".txt")
-    debugPath: str = os.path.splitext(outputPath)[0] + "_debug.txt"
-    if not debugOn:
-        debugPath = ""
+    baseOutputPath = arguments.output or inputPath
+    baseOutputPath = baseOutputPath.removesuffix(".fur")
+    clipboardPath: str = baseOutputPath + ".txt"
+    debugPath: str = (baseOutputPath + "_debug.txt") if debugOn else ""
 
-    assetDir: str = os.path.splitext(outputPath)[0] + "_assets"
-    furFilePath = os.path.splitext(outputPath)[0] + ".fur"
+    assetDir: str = baseOutputPath + "_assets"
+    furFilePath = baseOutputPath + ".fur"
 
     # TODO: maybe passing in this many variables indicates more stuff
     # should be processed directly inside ContextManager,
     # or maybe there's another solution
     context = ContextManager(
-        inputPath, outputPath, debugPath, furFilePath,
-        assetDir, isPal, isLegacy
+        inputPath, clipboardPath, debugPath,
+        furFilePath, assetDir, isPal, isLegacy
     )
 
     # skip to values
