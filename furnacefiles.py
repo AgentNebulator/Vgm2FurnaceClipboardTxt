@@ -71,7 +71,7 @@ class Wavetable:
         # get the data to write to a file from the raw samples
         length = len(self.samples)
         body = bytearray()
-        body += self.name.encode("utf-8") + b"\x00"
+        body += self.name.encode() + b"\x00"
         body += length.to_bytes(4, "little")  # len
         body += (0).to_bytes(4, "little")  # minimum amplitude, is always zero
         body += self.maximum.to_bytes(4, "little")  # maximum amplitude

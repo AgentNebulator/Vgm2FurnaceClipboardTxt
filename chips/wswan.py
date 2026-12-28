@@ -374,7 +374,8 @@ class WSwan(Chip):
             case 3:
                 effect = 1
             case _:
-                ctx.debug.write(f"Warning, invalid speaker amplification value {speaker_amplification}! Command was skipped.\n")
+                ctx.debug.write(f"Warning, invalid speaker amplification value {
+                    speaker_amplification}! Command was skipped.\n")
                 return
 
         self.place_effect(
@@ -393,6 +394,5 @@ class WSwan(Chip):
 
     def finishUp(self, ctx: ContextManager):
         self.output_wavetables(ctx)
-        # if we never got the end of voice mode
-        self.flushPcm(ctx)
+        self.flushPcm(ctx)  # if we never got the end of voice mode
         self.write_sample_files(ctx)

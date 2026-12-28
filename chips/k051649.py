@@ -21,6 +21,7 @@ class Channel:
         # - sample (latched sample data)
         # - clock (internal clock)
         # - counter (address counter for wavetable)
+
     def note(self, clock) -> tuple[str | None, int | None]:
         # "result: (input clock / (chip divider * (frequency + 1)))"
         if self.frequency < 9:
@@ -46,7 +47,7 @@ class K051649(Chip):
         super().__init__(clockSpeed, dualChip, 5)
 
         self.m_channel_list = [Channel() for _ in range(self.CHANNELS)] # channels
-        self.m_test = [0] * (1 + dualChip)  # test pin (idk how relevant but including anyway)
+        self.m_test = [0] * (1 + dualChip)  # test pin
         self.sccplus = False                # is this chip an sccplus?
 
         # helper variables
@@ -102,7 +103,8 @@ class K051649(Chip):
         channel = baseChannel + self.get_dual_offset(dual)
         # update frequency
         if freq_hi:
-            self.m_channel_list[channel].frequency = (self.m_channel_list[channel].frequency & 0x0ff) | (data << 8 & 0xf00)
+            self.m_channel_list[channel].frequency = ((self.m_channel_list[channel].frequency & 0x0ff) |
+                                                      (data << 8 & 0xf00))
         else:
             self.m_channel_list[channel].frequency = (self.m_channel_list[channel].frequency & 0xf00) | data
 

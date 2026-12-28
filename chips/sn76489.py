@@ -247,6 +247,7 @@ class T6W28(SN76489):
         return min(self.m_register[localChannel * 2 + 1],
                    self.m_register[8 + localChannel * 2 + 1])
 
+
     def noiseSettings(self, _localChannel, _regOffset):
         # return period of noise, 20xy
         rate = self.m_register[8 + 6] & 3
@@ -258,16 +259,16 @@ class T6W28(SN76489):
         mode = bit(self.m_register[8 + 6], 2)
         return period, None, mode
 
-    def panning(self, localChannel, whichChip) -> tuple[int, int]:
+    def panning(self, localChannel, _whichChip) -> tuple[int, int]:
         attenL = self.m_register[localChannel * 2 + 1]      # in first bank
         attenR = self.m_register[8 + localChannel * 2 + 1]  # in second bank
 
         volL, volR = 0xF - attenL, 0xF - attenR
         outVol = max(volL, volR)    # intuit the volume overall
 
-        return 0xF - (outVol - volL), 0xF - (outVol - volR) # panning should always be one F
+        return 0xF - (outVol - volL), 0xF - (outVol - volR) # panning should always have one side be 0xF
 
-    def configureFromHeader(self, headers: bytes):
+    def configureFromHeader(self, _headers: bytes):
         # No different variants to configure
         pass
 

@@ -2,7 +2,7 @@
 /.idea
 /.venv
 /.vscode
-/slop/
+/docs/
 /testfiles/
 .gitignore
 **/__pycache__/**

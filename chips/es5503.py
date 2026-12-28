@@ -116,7 +116,6 @@ class ES5503(Chip):
                     pass # interrupt status
                 case 0xe1: # oscillator enable
                     self.m_oscsenabled = ((data >> 1) & 0x1f) + 1
-
                 case 0xe2: # A/D converter
                     pass
                 case _:

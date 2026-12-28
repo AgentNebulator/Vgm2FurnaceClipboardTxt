@@ -55,24 +55,27 @@ class Channel:  # AudioChannel
         self.backup: int = 0
         self.control: int = 0
         self.other: int = 0
+        # removed "counter", not relevant to conversion
 
+    @property
     def AUD_CNTEN(self):
         return self.control & 0x08
 
+    @property
     def AUD_RELOAD(self):
         return self.control & 0x10
 
+    @property
     def clockSelect(self):
         return self.control & 0x07
 
+    @property
     def duty(self) -> int:
         duty = self.feedback & 0x3F  # taps f0-f5
         duty |= (self.feedback & 0xC0) << 1  # feedback 6-7 -> f10, f11
         duty |= (self.control & 0x80) >> 1  # control bit 7 -> f7
         duty |= (self.control & 0x20) << 4  # control bit 5 -> integrate
         return duty
-
-        # removed "counter", not relevant to conversion
 
 
 class Mikey(Chip):
@@ -154,11 +157,11 @@ class Mikey(Chip):
                     self.reportUnknownRegister(address, data, ctx)
 
     def freqToNote(self, channel: Channel) -> tuple[str | None, int | None]:
-        if not (channel.AUD_CNTEN()):  # ENABLE_COUNT clear so timer halted
+        if not channel.AUD_CNTEN:  # ENABLE_COUNT clear so timer halted
             return None, None
-        elif channel.clockSelect() == 0x07:  # AUD_LINK: clocked by the previous timer
+        elif channel.clockSelect == 0x07:  # AUD_LINK: clocked by the previous timer
             return None, None
-        frequency = (channel.backup + 1) << channel.clockSelect()
+        frequency = (channel.backup + 1) << channel.clockSelect
         hz = self.CLOCK_SPEED / (64 * frequency)
         return hzToNoteName(hz)
 
@@ -180,13 +183,13 @@ class Mikey(Chip):
         for ch in range(self.CHANNELS):
             channel = self.mAudioChannels[ch]
 
-            if channel.backup == 0 and channel.clockSelect() == 0:
+            if channel.backup == 0 and channel.clockSelect == 0:
                 self.reportOnce(ch, "maxrate",
                                 f"{self.variantName} ch{
                                     ch}: backup 0 at fastest clock — LFSR at max rate, "
                                 f"probably noise; emitted note is nominal\n", ctx)
 
-            if channel.AUD_CNTEN() and not channel.AUD_RELOAD():
+            if channel.AUD_CNTEN and not channel.AUD_RELOAD:
                 self.reportOnce(ch, "oneshot",
                                 f"{self.variantName} ch{
                                     ch}: counting without reload — one-shot, "
@@ -201,7 +204,7 @@ class Mikey(Chip):
                     self.writeNoteOff(ch, ctx)
                 else:
                     inst = self.currentInstrument(
-                        ch, MikeyInstrument(channel.duty()), ctx)
+                        ch, MikeyInstrument(channel.duty), ctx)
                     self.writeNote(ch, noteName, ctx, inst)
 
             if self.lfsrWritten[ch]:

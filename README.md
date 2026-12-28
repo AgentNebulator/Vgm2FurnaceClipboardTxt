@@ -20,7 +20,8 @@ Currently supports:
 - ES5503 (Apple IIgs)
 - SN76489 and variants (including T6W28 which I don't believe has other tools)
 
-We may incorporate a few more chips, with a focus on ones that don't have other good tools ...and excluding ones where it doesn't make sense to make rips in a tracker at all (looking at you, Genesis)!
+We may incorporate a few more chips, with a focus on ones that don't have other good tools
+...and excluding ones where it doesn't make sense to make rips in a tracker at all (looking at you, Genesis)!
 
 Most notable inaccuracies:
 - HuC6280 has weird buggy noise, so you may want to replace it with a rendered stem in your rip.
@@ -30,7 +31,8 @@ Most notable inaccuracies:
 
 See the Issues tab for a list of other known bugs.
 
-ES5503 (Apple IIgs) requires LTVA1's Furnace-B fork. You can find that here: https://github.com/LTVA1/furnace/releases/tag/nightly-build
+ES5503 (Apple IIgs) requires LTVA1's Furnace-B fork.
+You can find that here: https://github.com/LTVA1/furnace/releases/tag/nightly-build
 
 -------------------------------
 

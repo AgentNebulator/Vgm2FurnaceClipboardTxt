@@ -160,11 +160,11 @@ class Pokey(Chip):
         if self.isPairedHigh(channel):
             # Merged channel just acting as upper byte for the other.
             return
-        if (control & 0b10100000) != 0b10100000:
+        if (control & 0b1010_0000) != 0b1010_0000:
             ctx.debug.write(
                 "Pokey noise not currently supported, note was skipped!\n")
             return                          # noise not pitch
-        if control & 0b00010000:
+        if control & 0b0001_0000:
             return                          # just volume level (?)
 
         phz = pokeyHz(self.periodFor(channel),

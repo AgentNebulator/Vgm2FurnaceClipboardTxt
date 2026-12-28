@@ -24,8 +24,8 @@ def bit(data: int, bitIndex: int) -> int:
 BASE_FURNACE_DEFAULT_EFFECTS: set[str] = {"E580"}
 
 # BASE_PERSISTENT_EFFECTS: Effects that are persistent and don't need to be written twice in a row.
-# It's possible that this is just ALL effects but I didn't want to miss something. If someone can confirm this,
-# this could be removed or replaced with a set of NON-persistent effects if there are any.
+# TODO: look into that. It's possible that this is just ALL effects but I didn't want to miss something.
+#  If someone can confirm this, this could be removed / replaced with a set of NON-persistent effects if there are any.
 BASE_PERSISTENT_EFFECTS: set[str] = {"08", "E5"}  # Effects for de-dupeing
 
 class Chip:
@@ -150,7 +150,8 @@ class Chip:
 
         self.write(channel, Cell.VOLUME, f"{volume:02X}", ctx)
 
-    def writeEffect(self, channel: int, effectName: int, effectParameter: int, ctx: ContextManager, wideParameter=False) -> bool:
+    def writeEffect(self, channel: int, effectName: int, effectParameter: int,
+                    ctx: ContextManager, wideParameter=False) -> bool:
         # Places an effect in a slot
         if effectName < 0:
             raise SystemExit(f"{self.variantName} ch{channel}: effect ID {
@@ -164,7 +165,8 @@ class Chip:
         self.write(channel, Cell.EFFECT, value, ctx)
         return True
 
-    def place_effect(self, channelRange: Sequence[int], effectName: int, effectParameter: int, ctx: ContextManager, wideParameter=False) -> bool:
+    def place_effect(self, channelRange: Sequence[int], effectName: int, effectParameter: int,
+                     ctx: ContextManager, wideParameter=False) -> bool:
         # Places an effect in any of a range of channels, opting for the least wide one
         value = formatEffect(effectName, effectParameter,
                              wideParameter=wideParameter)

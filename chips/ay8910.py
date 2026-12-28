@@ -84,13 +84,6 @@ class AY8910(Chip):
         self.lastNote: list[str | None] = [None] * self.CHANNELS
         self.lastShape: list[int | None] = [None] * self.CHANNELS
 
-
-    def hasInternalDivider(self) -> bool:
-        return bool(self.m_feature & CONFIG_T.PSG_HAS_INTERNAL_DIVIDER)
-
-    def hasClockSelectPin(self) -> bool:
-        return bool(self.m_feature & CONFIG_T.PSG_PIN26_IS_CLKSEL)
-
     def configureFromHeader(self, headers: bytes):
         if len(headers) <= 0x79:
             return  # in pre-1.51 VGM spec the fields we want to look at are absent
@@ -102,25 +95,35 @@ class AY8910(Chip):
             self.separateFurnaceChipWarning("Microchip AY8930", "AY-3-8910")
             # This can be removed when we implement the fur writer
 
+    @property
+    def hasInternalDivider(self) -> bool:
+        return bool(self.m_feature & CONFIG_T.PSG_HAS_INTERNAL_DIVIDER)
+
+    @property
+    def hasClockSelectPin(self) -> bool:
+        return bool(self.m_feature & CONFIG_T.PSG_PIN26_IS_CLKSEL)
+
+    @property
     def chipDivider(self) -> int:
-        divided = self.hasInternalDivider() or (self.hasClockSelectPin() and self.clkSel)
+        divided = self.hasInternalDivider or (self.hasClockSelectPin and self.clkSel)
         return 16 if divided else 8
 
-    def freqToNote(self, period: int) -> tuple[str, int]:
-        base = self.CLOCK_SPEED / (self.chipDivider() * max(1, period))
-        return hzToNoteName(base)
-
+    @property
     def is_expanded_mode(self) -> bool:
         return bool(self.m_feature & CONFIG_T.PSG_HAS_EXPANDED_MODE) and (self.m_mode & 0xe) == 0xa
 
+    @property
     def envBit(self):
+        return 5 if self.is_expanded_mode else 4
 
-        return 5 if self.is_expanded_mode() else 4
+    def freqToNote(self, period: int) -> tuple[str, int]:
+        base = self.CLOCK_SPEED / (self.chipDivider * max(1, period))
+        return hzToNoteName(base)
 
     def mode(self, ch) -> int:
         tone = not bit(self.m_regs[ayReg.AY_ENABLE], ch)
         noise = not bit(self.m_regs[ayReg.AY_ENABLE], 3 + ch)
-        envelope = bit(self.m_regs[ayReg.AY_AVOL + ch], self.envBit())
+        envelope = bit(self.m_regs[ayReg.AY_AVOL + ch], self.envBit)
         return int(tone) | (int(noise) << 1) | (int(envelope) << 2)
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
@@ -137,11 +140,11 @@ class AY8910(Chip):
     def get_period(self, channel: int):
         fine = self.m_regs[ayReg.AY_AFINE + channel * 2]
         coarse = self.m_regs[ayReg.AY_AFINE + channel * 2 + 1] & (
-            0xff if self.is_expanded_mode() else 0x0f)
+            0xff if self.is_expanded_mode else 0x0f)
         return fine | (coarse << 8)
 
     def get_duty(self, channel: int):
-        if not self.is_expanded_mode():
+        if not self.is_expanded_mode:
             return 0x4  # hardwired 50% on plain AY-3-8910
         duty = self.m_regs[ayReg.AY_ADUTY + channel]
         return 0x8 if (duty & 0x8) else (duty & 0xf)
@@ -169,21 +172,20 @@ class AY8910(Chip):
 
     def flushRow(self, ctx: ContextManager):
         # all the writing is done here
-        expanded = self.is_expanded_mode()
-        volMask = 0x1f if expanded else 0x0f
+        volMask = 0x1f if self.is_expanded_mode else 0x0f
 
         # chip global effects but they only get printed on channel 0
-        if expanded:    # AY-8930
+        if self.is_expanded_mode:    # AY-8930
             noisePeriod = self.m_regs[ayReg.AY_NOISEPER] & 0xff
             self.writeEffect(0, 0x21, noisePeriod, ctx)
         else:           # all other variants
-            # furnace and LL-tracker make it so you gotta do 31 - register noisefreq
+            # furnace and LL-tracker make it so you gotta do 31 minus the register noisefreq
             noisePeriod = self.m_regs[ayReg.AY_NOISEPER] & 0x1f
             self.writeEffect(0, 0x21, 31 - noisePeriod, ctx)
         self.writeEffect(0, 0x23, self.m_regs[ayReg.AY_EAFINE], ctx)
         self.writeEffect(0, 0x24, self.m_regs[ayReg.AY_EACOARSE], ctx)
 
-        if expanded:
+        if self.is_expanded_mode:
             self.writeEffect(0, 0x27, self.m_regs[ayReg.AY_NOISEAND], ctx)
             self.writeEffect(0, 0x28, self.m_regs[ayReg.AY_NOISEOR], ctx)
 
@@ -195,13 +197,13 @@ class AY8910(Chip):
             # write tone / noise / envelope mode thing
             self.writeEffect(ch, 0x20, (mode - 1) & 7, ctx)
 
-            if expanded:
+            if self.is_expanded_mode:
                 # write duty cycle
                 duty = self.get_duty(ch)
                 self.writeEffect(ch, 0x12, 0x8 if (duty & 0x8) else (duty & 0xf), ctx)
 
             # 22xy: re-emit even on unchanged param cuz it retriggers note
-            if expanded:
+            if self.is_expanded_mode:
                 shapeReg = getShapeRegister(ch)
             else:
                 shapeReg = ayReg.AY_EASHAPE

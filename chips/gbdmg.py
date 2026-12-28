@@ -77,7 +77,9 @@ NOISE_NOTE = {
     0xF0: "E-1", 0xF1: "C-1", 0xF2: "G#0", 0xF3: "F#0", 0xF4: "E-0", 0xF5: "D#0", 0xF6: "D-0", 0xF7: "C#0",
 }
 
-GB_MAX_PANNING = 0xF # 0x11 and 0xFF (and everything in-between) sound the same, it's just a matter of taste. You can change this to 0x1.
+GB_MAX_PANNING = 0xF
+# 0x11 and 0xFF (and everything in-between) sound the same, it's just a matter of taste.
+# You can change this to 0x1 if you want.
 
 class GBDMG(Chip):
     NAME = "GBDMG"  # Game Boy DMG
@@ -86,6 +88,25 @@ class GBDMG(Chip):
     CHIP_PERSISTENT_EFFECTS = {"10", "11", "12", "13", "14"}
     CHIP_FURNACE_DEFAULT_EFFECTS = {f"08{GB_MAX_PANNING:X}{GB_MAX_PANNING:X}",
                                     "1100", "1200", "1300", "1400"}
+
+    def __init__(self, clockSpeed: int, dualChip: bool):
+        super().__init__(clockSpeed, dualChip, 4)
+        # I don't think there are any actual existent Game Boy soundtracks that are dual chip...
+        # but TECHNICALLY there could be a modern chiptune song by some guy that uses dual GB.
+        # I'm not gonna go crazy making sure that's implemented right, since that's a crazy
+        # niche hypothetical situation where you only have the .vgm for a song like that.
+        # Sorry if you get crazy errors on a dual GB VGM.
+
+        # full chip state stored here
+        self.snd_regs = [0] * 0x30
+
+        # helper variables
+        self.pendingNote = [False] * self.CHANNELS
+        self.lastNote: list[str | None] = [None] * self.CHANNELS
+
+        self.waves: list[bytes] = []  # distinct wave RAM contents, in order
+        self.waveDirty = False  # wave RAM written since the last settle
+        self.waveIndex: int | None = None  # which wavetable is loaded right now
 
     @property
     def AUD1SWEEP(self) -> int:
@@ -133,13 +154,13 @@ class GBDMG(Chip):
     def duty(self, channel):
         assert channel < 2, "only the first and second channels have duty!"
         AUDXLEN = self.getChannelControl(channel, 1)
-        return (AUDXLEN & 0b1100_0000) >> 6 # only the top two bits
+        return (AUDXLEN & 0b1100_0000) >> 6  # only the top two bits
 
     def volume(self, ch: int) -> int:
-        if ch == 2:                      # wave: NR32 bits 5-6 are a SHIFT
-            AUD3LEVEL = self.getChannelControl(2,2)
-            outputLevelShift = (AUD3LEVEL & 0b0110_0000) >> 5 # We only want bits 5 and 6
-            return (0, 15, 11, 7)[outputLevelShift] # need to manually map it cuz thats how furnace goes
+        if ch == 2:  # wave: NR32 bits 5-6 are a SHIFT
+            AUD3LEVEL = self.getChannelControl(2, 2)
+            outputLevelShift = (AUD3LEVEL & 0b0110_0000) >> 5  # We only want bits 5 and 6
+            return (0, 15, 11, 7)[outputLevelShift]  # need to manually map it cuz thats how furnace goes
         else:
             AUDXENV = self.getChannelControl(ch, 2)
             return AUDXENV >> 4  # only the top 4 bits
@@ -159,29 +180,11 @@ class GBDMG(Chip):
         assert channel < 3, "noise doesn't have a period!"
         AUDXLOW = self.getChannelControl(channel, 3)
         AUDXHIGH = self.getChannelControl(channel, 4)
-        highPeriod = AUDXHIGH & 0b0000_0111 # only the low 3 bits are the period
-        return (highPeriod << 8) | AUDXLOW # concatenate the low to the high
-
-    def __init__(self, clockSpeed: int, dualChip: bool):
-        super().__init__(clockSpeed, dualChip, 4)
-        # I don't think there are any actual existent Game Boy soundtracks that are dual chip...
-        # but TECHNICALLY there could be a modern chiptune song by some guy that uses dual GB.
-        # I'm not gonna go crazy making sure that's implemented right, since that's a crazy
-        # niche hypothetical situation where you only have the .vgm for a song like that.
-
-        # full chip state stored here
-        self.snd_regs = [0] * 0x30
-
-        # helper variables
-        self.pendingNote = [False] * self.CHANNELS
-        self.lastNote: list[str | None] = [None] * self.CHANNELS
-
-        self.waves: list[bytes] = []  # distinct wave RAM contents, in order
-        self.waveDirty = False  # wave RAM written since the last settle
-        self.waveIndex: int | None = None  # which wavetable is loaded right now
+        highPeriod = AUDXHIGH & 0b0000_0111  # only the low 3 bits are the period
+        return (highPeriod << 8) | AUDXLOW  # concatenate the low to the high
 
     def hz(self, period) -> float:
-        # for the pulses
+        # for the tonal channels
         return self.CLOCK_SPEED / (32 * (2048 - period))
 
     def noiseNote(self) -> str:
@@ -198,7 +201,7 @@ class GBDMG(Chip):
             self.waves.append(wave)
         self.waveIndex = self.waves.index(wave)
 
-    def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
+    def parse_command(self, _cmd: int, operands: list[int], ctx: ContextManager):
         # 0xB3 aa dd : GameBoy DMG, write value dd to register aa
         # Note: Register 00 equals GameBoy address FF10.
         register = operands[0]

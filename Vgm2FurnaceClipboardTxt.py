@@ -23,9 +23,12 @@ def parseArguments():
     parser.add_argument("--debug", action="store_true",
                         help="Also write a trace of every chip write and row boundary in a separate file.")
     parser.add_argument("--samples-per-row", type=int,
-                        help="Samples to store per row. If a song has crazy arpeggios you may want it to be smaller (default 882 or 735 with pal)")
+                        help="Samples to store per row. If a song has crazy arpeggios you may want it to be smaller "
+                             "(default 882 or 735 with pal)")
     parser.add_argument("--prefer-files", action="store_true",
-                        help="For chips which create .fui instruments, instead of adding a Furnace effect when a parameter changes, create a new instrument file. If your VGM switches instruments often, this is probably preferable.")
+                        help="For chips which create .fui instruments, instead of adding a Furnace effect "
+                             "when a parameter changes, create a new instrument file. "
+                             "If your VGM switches instruments often, this is probably preferable.")
     return parser.parse_args()
 
 

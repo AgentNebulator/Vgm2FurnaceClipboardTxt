@@ -183,7 +183,7 @@ class SAA1099(Chip):
             envRevRight = bool(eachBitOfData[0])
 
             # bit 6 is unused
-            newEnvelopeBitmask: int = (envEnable<< 7) | (envClock << 5) | (envBits << 4) | (envMode << 1) | envRevRight
+            newEnvelopeBitmask: int = (envEnable << 7) | (envClock << 5) | (envBits << 4) | (envMode << 1) | envRevRight
 
             localGenerator = register - 0x18  # 0 or 1
             generator = localGenerator + 2 * dual  # index into state

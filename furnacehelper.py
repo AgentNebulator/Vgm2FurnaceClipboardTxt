@@ -2,7 +2,8 @@ import math
 import re
 from enum import StrEnum, auto
 
-# Documentation: https://github.com/tildearrow/furnace/blob/640c70db8f2b64b90b630b142c2ecc52aaa9f8ea/papers/clipboard-format.md?plain=1#L4
+# Documentation:
+# https://github.com/tildearrow/furnace/blob/640c70db8f2b64b90b630b142c2ecc52aaa9f8ea/papers/clipboard-format.md
 
 
 # Maximum pattern size in Furnace
@@ -65,7 +66,7 @@ class FurnaceEffect:
         return self.string == other.string
 
     def type(self) -> str:
-        # TODO: This and value() don't work properly for wideParameter effects like 3XXX. Perhaps
+        # Note: This and value() don't work properly for wideParameter effects like 3XXX. Perhaps
         #  this class could be refactored to take wideParameter and type and value as constructor
         #  args? I don't think there's any bugs as is but it isn't really logical.
         return self.string[0:2]

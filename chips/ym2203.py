@@ -265,8 +265,8 @@ class YM2203(Chip):
         self.place_effect(ch_range, 0x21, psg_noise, ctx)
 
     def set_psg_mixer(self, data: int, dual: bool, ctx: ContextManager):
-        psg_noise = (data & 0b00111000) >> 3
-        psg_tone = data & 0b00000111
+        psg_noise = (data & 0b0011_1000) >> 3
+        psg_tone = data & 0b0000_0111
 
         for ch in range(3):
             tone = bool(psg_tone & (2 ** ch))
@@ -341,16 +341,16 @@ class YM2203(Chip):
             self.writeNoteFromHz(ch, hz, ctx, inst)
 
     def set_fm_freq(self, reg: int, data: int, dual: bool, ctx: ContextManager):
-        ch = (reg & 0b00000011) + (dual*6)
+        ch = (reg & 0b0000_0011) + (dual*6)
 
-        if reg & 0b11111100 == 0b10100000:
+        if reg & 0b1111_1100 == 0b1010_0000:
             self.fm_num_low[ch] = data
         else:
             self.fm_num_high[ch] = data
 
         self.fm_w[ch] = self.fm_num_low[ch] + \
-            ((self.fm_num_high[ch] & 0b00000111) << 8)
-        self.fm_block[ch] = (self.fm_num_high[ch] & 0b00111000) >> 3
+            ((self.fm_num_high[ch] & 0b0000_0111) << 8)
+        self.fm_block[ch] = (self.fm_num_high[ch] & 0b0011_1000) >> 3
         self.fm_freqs[ch] = self.fm_w[ch] * (2**self.fm_block[ch])
 
         # a note is normally written when Key On/Off is sent using op mask
@@ -380,8 +380,8 @@ class YM2203(Chip):
         self.writeEffect(ch, 0x60, op_mask, ctx)
 
     def set_fm_instrument_param(self, reg: int, data: int, dual: bool, ctx: ContextManager):
-        ch = (reg & 0b00000011) + self.get_dual_offset(dual)
-        op = OPERATOR_INDEXES[(reg & 0b00001100) >> 2]
+        ch = (reg & 0b0000_0011) + self.get_dual_offset(dual)
+        op = OPERATOR_INDEXES[(reg & 0b0000_1100) >> 2]
         param = (reg & 0xF0) >> 4
 
         # TODO: this code should be smarter and ideally have a threshold
@@ -403,8 +403,8 @@ class YM2203(Chip):
                 prev_detune = self.fm_instruments[ch].detune[op]
                 prev_multiplier = self.fm_instruments[ch].detune[op]
 
-                detune = (data & 0b01110000) >> 4
-                multiplier = (data & 0b00001111)
+                detune = (data & 0b0111_0000) >> 4
+                multiplier = (data & 0b0000_1111)
                 self.fm_instruments[ch].detune[op] = detune
                 self.fm_instruments[ch].multiplier[op] = multiplier
 
@@ -421,7 +421,7 @@ class YM2203(Chip):
             case 0x4:  # total level
                 prev_total_level = self.fm_instruments[ch].total_level[op]
 
-                total_level = (data & 0b01111111)
+                total_level = (data & 0b0111_1111)
                 self.fm_instruments[ch].total_level[op] = total_level
 
                 ctx.debug.write(f"{total_level=}\n")
@@ -435,8 +435,8 @@ class YM2203(Chip):
                 prev_key_scale = self.fm_instruments[ch].key_scale[op]
                 prev_attack = self.fm_instruments[ch].attack[op]
 
-                key_scale = (data & 0b11000000) >> 6
-                attack = data & 0b00011111
+                key_scale = (data & 0b1100_0000) >> 6
+                attack = data & 0b0001_1111
                 self.fm_instruments[ch].key_scale[op] = key_scale
                 self.fm_instruments[ch].attack[op] = attack
 
@@ -453,7 +453,7 @@ class YM2203(Chip):
             case 0x6:  # decay
                 prev_decay = self.fm_instruments[ch].decay[op]
 
-                decay = data & 0b00011111
+                decay = data & 0b0001_1111
                 self.fm_instruments[ch].decay[op] = decay
 
                 ctx.debug.write(f"{decay=}\n")
@@ -465,7 +465,7 @@ class YM2203(Chip):
             case 0x7:  # sustain
                 prev_sustain = self.fm_instruments[ch].sustain[op]
 
-                sustain = data & 0b00011111
+                sustain = data & 0b0001_1111
                 self.fm_instruments[ch].sustain[op] = sustain
 
                 ctx.debug.write(f"{sustain=}\n")
@@ -478,8 +478,8 @@ class YM2203(Chip):
                 prev_sustain_level = self.fm_instruments[ch].sustain_level[op]
                 prev_release = self.fm_instruments[ch].release[op]
 
-                sustain_level = (data & 0b11110000) >> 4
-                release = data & 0b00001111
+                sustain_level = (data & 0b1111_0000) >> 4
+                release = data & 0b0000_1111
 
                 self.fm_instruments[ch].sustain_level[op] = sustain_level
                 self.fm_instruments[ch].release[op] = release
@@ -497,7 +497,7 @@ class YM2203(Chip):
             case 0x9:  # ssg envelope
                 prev_ssg_envelope = self.fm_instruments[ch].ssg_envelope[op]
 
-                ssg_envelope = data & 0b00001111
+                ssg_envelope = data & 0b0000_1111
                 self.fm_instruments[ch].ssg_envelope[op] = ssg_envelope
 
                 ctx.debug.write(f"{ssg_envelope=}\n")
@@ -510,8 +510,8 @@ class YM2203(Chip):
                 prev_feedback = self.fm_instruments[ch].feedback
                 prev_algorithm = self.fm_instruments[ch].algorithm
 
-                feedback = (data & 0b000111000) >> 3
-                algorithm = data & 0b00000111
+                feedback = (data & 0b00011_1000) >> 3
+                algorithm = data & 0b0000_0111
 
                 self.fm_instruments[ch].feedback = feedback
                 self.fm_instruments[ch].algorithm = algorithm
