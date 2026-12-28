@@ -107,9 +107,6 @@ class FurnaceEffect(FurnaceCell):
         # for chips which write instrument files
         self.isInstrumentParam: bool = isInstrumentParam
 
-    def __eq__(self, other) -> bool:
-        return self.string == other.string
-
     def type(self) -> str:
         # Note: This and value() don't work properly for wideParameter effects like 3XXX. Perhaps
         #  this class could be refactored to take wideParameter and type and value as constructor
@@ -145,16 +142,16 @@ class FurnaceChannel:
             case Cell.EFFECT:
                 return self.effects
 
-    def set(self, cell: Cell, new: FurnaceCell | None):
+    def set(self, cell: Cell, new: FurnaceCell):
         match cell:
             case Cell.NOTE:
-                assert len(new.string) == 3
+                assert isinstance(new, FurnaceNote) and len(new.string) == 3
                 self.note = new
             case Cell.INSTRUMENT:
-                assert len(new.string) == 2
+                assert isinstance(new, FurnaceInstrument) and len(new.string) == 2
                 self.instrument = new
             case Cell.VOLUME:
-                assert len(new.string) == 2
+                assert isinstance(new, FurnaceVolume) and len(new.string) == 2
                 self.volume = new
             case Cell.EFFECT:
                 raise SystemExit(
@@ -164,7 +161,7 @@ class FurnaceChannel:
     def __getitem__(self, key: Cell) -> FurnaceCell | list[FurnaceEffect] | None:
         return self.get(key)
 
-    def __setitem__(self, key, new):
+    def __setitem__(self, key: Cell, new: FurnaceCell):
         self.set(key, new)
 
     def isBlank(self) -> bool:
@@ -245,8 +242,7 @@ class FurnaceLine:
         self[ch][cell] = newCellValue
 
     def effectTypeExistsInRow(self, ch: int, effect: FurnaceEffect) -> int:
-        effectsChannel = self[ch][Cell.EFFECT]
-        assert isinstance(effectsChannel, list)
+        effectsChannel = self[ch].effects
         effectType = effect.type()
         for slot, existing in enumerate(effectsChannel):
             if effectType == existing.type():
@@ -259,8 +255,7 @@ class FurnaceLine:
 
     def addEffect(self, ch: int, newEffect: FurnaceEffect) -> bool:
         # Effects can accumulate so column count gets decided at runtime.
-        effectsChannel = self[ch][Cell.EFFECT]
-        assert isinstance(effectsChannel, list)
+        effectsChannel = self[ch].effects
 
         slot = self.effectTypeExistsInRow(ch, newEffect)
         if any([existingEffect == newEffect for existingEffect in effectsChannel]):

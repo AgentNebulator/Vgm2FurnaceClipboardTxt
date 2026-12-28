@@ -92,11 +92,7 @@ class GBDMG(Chip):
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip, 4)
-        # I don't think there are any actual existent Game Boy soundtracks that are dual chip...
-        # but TECHNICALLY there could be a modern chiptune song by some guy that uses dual GB.
-        # I'm not gonna go crazy making sure that's implemented right, since that's a crazy
-        # niche hypothetical situation where you only have the .vgm for a song like that.
-        # Sorry if you get crazy errors on a dual GB VGM.
+        # TODO: There actually are real released games with dual GB chips!! support this
 
         # full chip state stored here
         self.snd_regs = [0] * 0x30

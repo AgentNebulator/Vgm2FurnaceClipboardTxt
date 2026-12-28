@@ -4,7 +4,8 @@ from typing import TextIO
 from chips import CHIP_CLASSES
 from chips.base import Chip
 from vgmtables import VGM_TO_FURNACE, CHIP_CLOCKS
-from furnacehelper import CLIPBOARD_STRING, patternHeader, FurnaceLine, Cell, FurnaceCell, isBlank, PATTERN_SIZE
+from furnacehelper import CLIPBOARD_STRING, patternHeader, FurnaceLine, Cell, FurnaceCell, isBlank, PATTERN_SIZE, \
+    FurnaceEffect
 
 try:
     import gzip
@@ -172,6 +173,7 @@ class ContextManager:
             line = self.currentLine
 
         if cell is Cell.EFFECT:
+            assert isinstance(value, FurnaceEffect)
             chipName, _ = channel
             if value.type() in self.chips[chipName].PERSISTENT_EFFECTS:
                 key = (index, value.type())

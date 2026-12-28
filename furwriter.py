@@ -1,7 +1,7 @@
 import struct
 import math
-from typing import TYPE_CHECKING
-from furnacehelper import PROJECT_FILE_FORMAT_VER, PATTERN_SIZE, CHROMATIC_SCALE, FurnaceChannel, Cell
+from typing import TYPE_CHECKING, Literal
+from furnacehelper import PROJECT_FILE_FORMAT_VER, PATTERN_SIZE, CHROMATIC_SCALE, FurnaceChannel
 
 if TYPE_CHECKING:
     from context import ContextManager
@@ -13,10 +13,102 @@ except ImportError:
 
 # specify little-endianness
 # need this a LOT in here especially
-LE = "little"
+LE: Literal["little"] = "little"
 
 # the note int corresponding to C-0
 NOTE_OFFSET = 60
+
+
+def makeAssetDir(assetsNum: int) -> bytearray:
+    assetDirData = bytearray(b"ADIR")
+    dirSize = 4  # default size of the block, holds dirsNum only
+    if assetsNum != 0:
+        # we don't actually make any dirs other than the uncategorized one
+        dirSize = 3 + assetsNum
+
+    assetDirData += dirSize.to_bytes(4, LE)
+    dirsNum = 0 if assetsNum == 0 else 1
+    assetDirData += dirsNum.to_bytes(4, LE)
+
+    if dirsNum > 0:
+        assetDirData += b"\x00"  # name (leave blank)
+        assetDirData += assetsNum.to_bytes(2, LE)
+        for asset in range(assetsNum):
+            assetDirData += asset.to_bytes(1, LE)
+
+    return assetDirData
+
+
+def patternHelper(patternLines: list[FurnaceChannel]) -> bytearray:
+    patternData = bytearray()
+    for line in patternLines:
+        # print(line.debug())
+
+        if line.isBlank():
+            # write an empty row
+            # not using the "skip x rows" value for simplicity
+            # at the slight cost of file size
+            patternData += b"\x00"
+            continue
+
+        noteBit = 0b0000_0001 * (line.note is not None)
+        instBit = 0b0000_0010 * (line.instrument is not None)
+        volBit  = 0b0000_0100 * (line.volume is not None)
+        # grouping together effect bits because in this program
+        # the command and value will always be written together
+        effectsNum = len(line.effects)
+        anyEffectsPresent = effectsNum > 0
+
+        baseEffectBits = 0b0001_1000 * anyEffectsPresent
+        lowExtEffectBit = 0b0010_0000 * \
+            (anyEffectsPresent and effectsNum > 1)
+        hiExtEffectBit = 0b0100_0000 * \
+            (anyEffectsPresent and effectsNum > 4)
+
+        combinedBits = (
+            noteBit | instBit | volBit
+            | baseEffectBits | lowExtEffectBit | hiExtEffectBit
+        )
+        patternData += combinedBits.to_bytes(1, LE)
+
+        # extra writes for low and high effect bits
+        if lowExtEffectBit:
+            effect0Bits = 0b0000_0011 * anyEffectsPresent
+            effect1Bits = 0b0000_1100 * (effectsNum >= 2)
+            effect2Bits = 0b0011_0000 * (effectsNum >= 3)
+            effect3Bits = 0b1100_0000 * (effectsNum >= 4)
+            lowExtBits = effect0Bits | effect1Bits | effect2Bits | effect3Bits
+            patternData += lowExtBits.to_bytes(1, LE)
+        if hiExtEffectBit:
+            effect4Bits = 0b0000_0011 * (effectsNum >= 5)
+            effect5Bits = 0b0000_1100 * (effectsNum >= 6)
+            effect6Bits = 0b0011_0000 * (effectsNum >= 7)
+            effect7Bits = 0b1100_0000 * (effectsNum >= 8)
+            hiExtBits = effect4Bits | effect5Bits | effect6Bits | effect7Bits
+            patternData += hiExtBits.to_bytes(1, LE)
+
+        if noteBit:
+            assert(line.note is not None)
+            # TODO: we should do something with raw frequency mode maybe
+            patternData += getIntOfNoteName(line.note.string).to_bytes(1, LE)
+        if instBit:
+            assert (line.instrument is not None)
+            patternData += line.instrument.getInt().to_bytes(1, LE)
+        if volBit:
+            assert (line.volume is not None)
+            patternData += line.volume.getInt().to_bytes(1, LE)
+
+        effects = line.effects
+        assert isinstance(effects, list)
+        for effect in effects:
+            effectType, effectValue = effect.getInts()
+            patternData += effectType.to_bytes(1, LE)
+            patternData += effectValue.to_bytes(1, LE)
+
+    # indicate the end of a pattern
+    patternData += b"\xff"
+
+    return patternData
 
 
 class ProjectFileWriter:
@@ -55,95 +147,6 @@ class ProjectFileWriter:
 
         return headerData
 
-    def makeAssetDir(self, assetsNum: int) -> bytearray:
-        assetDirData = bytearray(b"ADIR")
-        dirSize = 4  # default size of the block, holds dirsNum only
-        if assetsNum != 0:
-            # we don't actually make any dirs other than the uncategorized one
-            dirSize = 3 + assetsNum
-
-        assetDirData += dirSize.to_bytes(4, LE)
-        dirsNum = 0 if assetsNum == 0 else 1
-        assetDirData += dirsNum.to_bytes(4, LE)
-
-        if dirsNum > 0:
-            assetDirData += b"\x00"  # name (leave blank)
-            assetDirData += assetsNum.to_bytes(2, LE)
-            for asset in range(assetsNum):
-                assetDirData += asset.to_bytes(1, LE)
-
-        return assetDirData
-
-    def patternHelper(self, patternLines: list[FurnaceChannel]) -> bytearray:
-        patternData = bytearray()
-        for line in patternLines:
-            # print(line.debug())
-
-            if line.isBlank():
-                # write an empty row
-                # not using the "skip x rows" value for simplicity
-                # at the slight cost of file size
-                patternData += b"\x00"
-                continue
-
-            noteBit = 0b0000_0001 * (line[Cell.NOTE] is not None)
-            instBit = 0b0000_0010 * (line[Cell.INSTRUMENT] is not None)
-            volBit = 0b0000_0100 * (line[Cell.VOLUME] is not None)
-            # grouping together effect bits because in this program
-            # the command and value will always be written together
-            effectsNum = len(line[Cell.EFFECT])
-            anyEffectsPresent = effectsNum > 0
-
-            baseEffectBits = 0b0001_1000 * anyEffectsPresent
-            lowExtEffectBit = 0b0010_0000 * \
-                (anyEffectsPresent and effectsNum > 1)
-            hiExtEffectBit = 0b0100_0000 * \
-                (anyEffectsPresent and effectsNum > 4)
-
-            combinedBits = (
-                noteBit | instBit | volBit
-                | baseEffectBits | lowExtEffectBit | hiExtEffectBit
-            )
-            patternData += combinedBits.to_bytes(1, LE)
-
-            # extra writes for low and high effect bits
-            if lowExtEffectBit:
-                effect0Bits = 0b0000_0011 * anyEffectsPresent
-                effect1Bits = 0b0000_1100 * (effectsNum >= 2)
-                effect2Bits = 0b0011_0000 * (effectsNum >= 3)
-                effect3Bits = 0b1100_0000 * (effectsNum >= 4)
-                lowExtBits = effect0Bits | effect1Bits | effect2Bits | effect3Bits
-                patternData += lowExtBits.to_bytes(1, LE)
-            if hiExtEffectBit:
-                effect4Bits = 0b0000_0011 * (effectsNum >= 5)
-                effect5Bits = 0b0000_1100 * (effectsNum >= 6)
-                effect6Bits = 0b0011_0000 * (effectsNum >= 7)
-                effect7Bits = 0b1100_0000 * (effectsNum >= 8)
-                hiExtBits = effect4Bits | effect5Bits | effect6Bits | effect7Bits
-                patternData += hiExtBits.to_bytes(1, LE)
-
-            if noteBit:
-                # TODO: we should do something with raw frequency mode maybe
-                patternData += getIntOfNoteName(
-                    line[Cell.NOTE].string).to_bytes(1, LE)
-
-            if instBit:
-                patternData += line[Cell.INSTRUMENT].getInt().to_bytes(1, LE)
-            if volBit:
-                patternData += line[Cell.VOLUME].getInt().to_bytes(1, LE)
-
-            effects = line[Cell.EFFECT]
-            assert isinstance(effects, list)
-            for effect in effects:
-                effectType, effectValue = effect.getInts()
-                patternData += effectType.to_bytes(1, LE)
-                patternData += effectValue.to_bytes(1, LE)
-
-        # indicate the end of a pattern
-        patternData += b"\xff"
-
-        return patternData
-
     def makeAllPatterns(self) -> list[bytearray]:
         allPatternsData: list[bytearray] = []
         patternsNum = 0
@@ -166,7 +169,7 @@ class ProjectFileWriter:
             for index, patternLines in enumerate(chunkedLines):
                 # print("channel", ch, "pattern", index)
                 patternsNum += 1
-                patternData = self.patternHelper(patternLines)
+                patternData = patternHelper(patternLines)
 
                 newPattern = bytearray(b"PATN")
                 newPattern += (5 + len(patternData)
@@ -194,9 +197,9 @@ class ProjectFileWriter:
         assert patternsNum == len(patternsData)
 
         # asset directories
-        instDirBlock = self.makeAssetDir(instrumentsNum)
-        waveDirBlock = self.makeAssetDir(wavetablesNum)
-        sampDirBlock = self.makeAssetDir(samplesNum)
+        instDirBlock = makeAssetDir(instrumentsNum)
+        waveDirBlock = makeAssetDir(wavetablesNum)
+        sampDirBlock = makeAssetDir(samplesNum)
 
         instDirSize, waveDirSize, sampDirSize = (
             len(instDirBlock), len(waveDirBlock), len(sampDirBlock))
@@ -402,9 +405,9 @@ class ProjectFileWriter:
         assert len(fileData) == (self.FILE_HEADER_SIZE + songInfoSize)
 
         # ASSET DIRECTORIES
-        fileData += self.makeAssetDir(instrumentsNum)
-        fileData += self.makeAssetDir(wavetablesNum)
-        fileData += self.makeAssetDir(samplesNum)
+        fileData += makeAssetDir(instrumentsNum)
+        fileData += makeAssetDir(wavetablesNum)
+        fileData += makeAssetDir(samplesNum)
 
         # ASSETS
         for inst in self.instruments:
