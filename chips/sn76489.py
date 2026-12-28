@@ -229,6 +229,7 @@ class SN76489(Chip):
 class T6W28(SN76489):
     NAME = "T6W28"
     CHIP_FURNACE_DEFAULT_EFFECTS = {"08FF", "2001"} # slightly different default noise mode default
+    FURNACE_CHIP_ID = 0xBF
 
     def __init__(self, clockSpeed: int, _dualChip: bool):
         super().__init__(clockSpeed, False)
