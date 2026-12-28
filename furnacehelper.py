@@ -97,7 +97,7 @@ class FurnaceVolume(FurnaceCell):
         return int(self.string, 16)
 
 
-class FurnaceEffect():
+class FurnaceEffect(FurnaceCell):
     def __init__(self, string: str, isInstrumentParam: bool = False):
         assert re.fullmatch("[0-9A-F]{4}", string)
 
