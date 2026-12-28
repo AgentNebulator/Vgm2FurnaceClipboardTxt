@@ -83,6 +83,7 @@ GB_MAX_PANNING = 0xF
 
 class GBDMG(Chip):
     NAME = "GBDMG"  # Game Boy DMG
+    FURNACE_CHIP_ID = 0x04
     WAVETABLE_OUTPUT = True
 
     CHIP_PERSISTENT_EFFECTS = {"10", "11", "12", "13", "14"}

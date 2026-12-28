@@ -37,6 +37,7 @@ def es5503Feature(oscMode: int, softpan: bool = False,
 class ES5503Instrument(SampleInstrument):
     TYPE = 56
     MAGIC = b"FINB" # Furnace-B's own magic
+    SONG_MAGIC = b"IN2B"
     VERSION = 216   # Furnace B's DIV_ENGINE_VERSION
 
     def __init__(self, sampleIndex: int, oscMode: int):
@@ -48,6 +49,7 @@ class ES5503Instrument(SampleInstrument):
 
 class ES5503(Chip):
     NAME = "ES5503" # Apple IIgs
+    FURNACE_CHIP_ID = 0xD2
     SAMPLE_OUTPUT = True
 
     CHIP_PERSISTENT_EFFECTS = {"11", "12"}

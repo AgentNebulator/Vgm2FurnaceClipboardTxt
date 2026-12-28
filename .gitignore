@@ -6,3 +6,4 @@
 /testfiles/
 .gitignore
 **/__pycache__/**
+/warnings/

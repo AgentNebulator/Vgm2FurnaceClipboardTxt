@@ -4,10 +4,9 @@
 # -------------------------------
 
 import argparse
-import os
-
 from vgmtables import COMMAND_TO_CHIP, vgmOperandCount, CHIP_NAME_ALIASES
 from context import ContextManager
+from furwriter import makeFurFile
 
 
 def parseArguments():
@@ -16,19 +15,20 @@ def parseArguments():
     parser.add_argument("input",
                         help="Path to the .vgm or .vgz file.")
     parser.add_argument("-o", "--output",
-                        help="Where to write the clipboard (and debug) text "
-                             "(default: the input path with .txt appended).")
+                        help="The path to write the output files to "
+                             "(default: same directory and filename as the input).")
     parser.add_argument("--pal", action="store_true",
-                        help="50 Hz timing, 882 samples per row (default: NTSC 60 Hz, 735)")
+                        help="50 Hz timing, 882 samples per row (default: NTSC 60Hz, 735 samples).")
     parser.add_argument("--debug", action="store_true",
                         help="Also write a trace of every chip write and row boundary in a separate file.")
     parser.add_argument("--samples-per-row", type=int,
-                        help="Samples to store per row. If a song has crazy arpeggios you may want it to be smaller "
-                             "(default 882 or 735 with pal)")
-    parser.add_argument("--prefer-files", action="store_true",
-                        help="For chips which create .fui instruments, instead of adding a Furnace effect "
-                             "when a parameter changes, create a new instrument file. "
-                             "If your VGM switches instruments often, this is probably preferable.")
+                        help="Samples to store per row. If a song has crazy arpeggios you may want it to be smaller (default 882, or 735 with pal).")
+    parser.add_argument("--legacy", action="store_true",
+                        help="Enable legacy clipboard writing mode. Use this if the .fur output is bugged.")
+    # TODO: currently does nothing, commented out until instrument switching behavior is fixed
+
+    # parser.add_argument("--prefer-files", action="store_true",
+    #                     help="For chips which create .fui instruments, instead of adding a Furnace effect when a parameter changes, create a new instrument file. If your VGM switches instruments often, this is probably preferable.")
     return parser.parse_args()
 
 
@@ -47,37 +47,47 @@ def main():
             f"Samples per row must be a positive number!"
             f" (input was {SAMPLES_PER_ROW}) "
         )
+    isPal = arguments.pal
+    isLegacy = arguments.legacy
 
     debugOn: bool = arguments.debug
-    preferFiles: bool = arguments.prefer_files
+    # preferFiles: bool = arguments.prefer_files
 
     inputPath = arguments.input
-    outputPath: str = arguments.output or (inputPath + ".txt")
-    debugPath: str = os.path.splitext(outputPath)[0] + "_debug.txt"
-    if not debugOn:
-        debugPath = ""
+    baseOutputPath = arguments.output or inputPath
+    baseOutputPath = baseOutputPath.removesuffix(".fur")
+    clipboardPath: str = baseOutputPath + ".txt"
+    debugPath: str = (baseOutputPath + "_debug.txt") if debugOn else ""
 
-    instDir: str = os.path.splitext(outputPath)[0] + "_instruments"
+    assetDir: str = baseOutputPath + "_assets"
+    furFilePath = baseOutputPath + ".fur"
 
-    context = ContextManager(inputPath, outputPath,
-                             debugPath, instDir, preferFiles)
+    # TODO: maybe passing in this many variables indicates more stuff
+    # should be processed directly inside ContextManager,
+    # or maybe there's another solution
+    context = ContextManager(
+        inputPath, clipboardPath, debugPath,
+        furFilePath, assetDir, isPal, isLegacy
+    )
 
     # skip to values
     context.input.seek(0)
     context.input.read(context.headerSize)  # skip over the header
 
-    context.output.write("--- List of chips ---\n")
-    for chipName, chip in context.chips.items():
-        context.output.write(
-            f"{chipName}{
-                " (x2)" if chip.DUAL else ""
-            }, clock speed {chip.CLOCK_SPEED / 1000000.0}\n"
-        )
+    if context.legacy:
+        context.clipboardOutput.write("--- List of chips ---\n")
+        for chipName, chip in context.chips.items():
+            context.clipboardOutput.write(
+                f"{chipName}{
+                    " (x2)" if chip.DUAL else ""
+                }, clock speed {chip.CLOCK_SPEED / 1000000.0}\n"
+            )
 
-    context.output.write("------\n")
+        context.clipboardOutput.write("------\n")
 
     samplePosition: int = 0
-    nextRowSample: int = SAMPLES_PER_ROW  # prevents the first row from getting skipped
+    # prevents the first row from getting skipped
+    nextRowSample: int = SAMPLES_PER_ROW
 
     while True:
         commandBytes: bytes = context.input.read(1)
@@ -91,7 +101,6 @@ def main():
         if command == 0x66:
             # "end of sound data"
             context.debug.write("-=- VGM end of file -=-\n")
-            context.output.write(" \n")
             break
         elif command == 0x67:
             # data block: 0x67 0x66 tt ss ss ss ss (payload)
@@ -162,13 +171,17 @@ def main():
 
     effectColumns = context.render()
     wide = [(ch, n) for ch, n in enumerate(effectColumns) if n > 1]
-    if wide:
+    if wide and context.legacy:
         print("Before pasting, set these channels' effect columns in Furnace, "
               "otherwise they won't paste in properly:")
         for ch, n in wide:
             print(f"  channel {ch}: {n}")
     for chip in context.chips.values():
         chip.finishUp(context)
+
+    makeFurFile(effectColumns, context)
+    print("Rendered file successfully!")
+
     context.close()
 
 

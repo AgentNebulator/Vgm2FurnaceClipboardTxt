@@ -1,4 +1,4 @@
-- .vgm to furnace tracker clipboard converter
+- .vgm to furnace tracker project file (& clipboard) converter
 - original [vgm2txttrackers](https://hqrips.miraheze.org/wiki/Vgm2txttrackers) copyleft nitrofurano, aug'22
 - python adaptation by agentnebulator and faces in the clouds (telescopeman)
 - adapted for the use of high quality ripping on SiIvaGunner
@@ -28,7 +28,7 @@ Most notable inaccuracies:
 - HuC6280 has weird buggy noise, so you may want to replace it with a rendered stem in your rip.
 - HuC6280 has no sample support.
 - VSU is very buggy especially with note lengths, you should adjust those by ear.
-- WonderSwan samples are a bit buggy
+- WonderSwan samples are a bit buggy.
 
 See the Issues tab for a list of other known bugs.
 

@@ -12,6 +12,8 @@ PATTERN_SIZE: int = 256
 # This was originally 103 in the nitrofurano code
 DIV_ENGINE_VERSION = 260
 
+PROJECT_FILE_FORMAT_VER = 232
+
 # Define constants
 CLIPBOARD_STRING: str = f"org.tildearrow.furnace - Pattern Data ({
     DIV_ENGINE_VERSION})"
@@ -28,10 +30,6 @@ BLANK_NOTE = "..."
 BLANK_INSTRUMENT = ".."
 BLANK_VOLUME = ".."
 BLANK_EFFECT = "...."
-
-
-def isBlank(string: str) -> bool:
-    return all([c == '.' for c in string])
 
 
 class Cell(StrEnum):
@@ -52,12 +50,59 @@ def formatEffect(effectName: int, effectParameter: int, wideParameter=False):
         return f"{effectName:01X}{effectParameter:03X}"
 
 
-class FurnaceEffect:
+# superclass for polymorphism
+
+
+class FurnaceCell:
+    def __init__(self, string: str):
+        self.string: str = string
+
+    def __eq__(self, other) -> bool:
+        if other is None:
+            return False
+        return self.string == other.string
+
+
+def isBlank(value: FurnaceCell | None) -> bool:
+    if value is None:
+        return True
+    else:
+        return all([c == '.' for c in value.string])
+
+
+class FurnaceNote(FurnaceCell):
+    def __init__(self, string: str, hz: float | None = None):
+        # could make a regex for this one too but im not gonna bother rn
+        assert len(string) == 3
+        super().__init__(string)
+
+        self.hz: float | None = hz
+
+
+class FurnaceInstrument(FurnaceCell):
+    def __init__(self, string: str):
+        assert re.fullmatch("[0-9A-F]{2}", string)
+        super().__init__(string)
+
+    # TODO: figure out a non string conversion solution for these
+    def getInt(self) -> int:
+        return int(self.string, 16)
+
+
+class FurnaceVolume(FurnaceCell):
+    def __init__(self, string: str):
+        assert re.fullmatch("[0-9A-F]{2}", string)
+        super().__init__(string)
+
+    def getInt(self) -> int:
+        return int(self.string, 16)
+
+
+class FurnaceEffect(FurnaceCell):
     def __init__(self, string: str, isInstrumentParam: bool = False):
-        assert len(string) == 4
+        super().__init__(string)
         assert re.fullmatch("[0-9A-F]{4}", string)
 
-        self.string = string
         # this currently does nothing but I think it'll be useful
         # for chips which write instrument files
         self.isInstrumentParam: bool = isInstrumentParam
@@ -69,20 +114,27 @@ class FurnaceEffect:
         # Note: This and value() don't work properly for wideParameter effects like 3XXX. Perhaps
         #  this class could be refactored to take wideParameter and type and value as constructor
         #  args? I don't think there's any bugs as is but it isn't really logical.
+        #
+        # Fair but note that internally in a .fur the type of 3XXX is stored as 3X XX,
+        # same as any other effect, so need to account for that in getInts. -agent
+
         return self.string[0:2]
 
     def value(self) -> str:
         return self.string[2:4]
 
+    def getInts(self) -> tuple[int, int]:
+        return int(self.type(), 16), int(self.value(), 16)
+
 
 class FurnaceChannel:
     def __init__(self):
-        self.note: str = BLANK_NOTE
-        self.instrument: str = BLANK_INSTRUMENT
-        self.volume: str = BLANK_VOLUME
+        self.note: FurnaceNote | None = None
+        self.instrument: FurnaceInstrument | None = None
+        self.volume: FurnaceVolume | None = None
         self.effects: list[FurnaceEffect] = []
 
-    def get(self, cell: Cell) -> list[FurnaceEffect] | str :
+    def get(self, cell: Cell) -> list[FurnaceEffect] | FurnaceCell | None:
         match cell:
             case Cell.NOTE:
                 return self.note
@@ -93,30 +145,44 @@ class FurnaceChannel:
             case Cell.EFFECT:
                 return self.effects
 
-    def set(self, cell: Cell, new: str):
+    def set(self, cell: Cell, new: FurnaceCell | None):
         match cell:
             case Cell.NOTE:
-                assert len(new) == 3
+                assert len(new.string) == 3
                 self.note = new
             case Cell.INSTRUMENT:
-                assert len(new) == 2
+                assert len(new.string) == 2
                 self.instrument = new
             case Cell.VOLUME:
-                assert len(new) == 2
+                assert len(new.string) == 2
                 self.volume = new
             case Cell.EFFECT:
                 raise SystemExit(
                     "Attempted to overwrite list of effects. Use addEffect instead!"
                 )
 
-    def __getitem__(self, key: Cell) -> list[FurnaceEffect] | str :
+    def __getitem__(self, key: Cell) -> FurnaceCell | list[FurnaceEffect] | None:
         return self.get(key)
 
     def __setitem__(self, key, new):
         self.set(key, new)
 
     def isBlank(self) -> bool:
-        return isBlank(self.note) and isBlank(self.instrument) and isBlank(self.volume) and not self.effects
+        return (
+            isBlank(self.note)
+            and isBlank(self.instrument)
+            and isBlank(self.volume)
+            and not self.effects
+        )
+
+    def debug(self) -> str:
+        return (
+            f"note: {self.note.string if self.note is not None else "blank"},"
+            f"inst: {
+                self.instrument.string if self.instrument is not None else "blank"},"
+            f"vol: {self.volume.string if self.volume is not None else "blank"},"
+            f"effects: {[e.string for e in self.effects]}"
+        )
 
 
 class FurnaceLine:
@@ -131,12 +197,37 @@ class FurnaceLine:
     def __setitem__(self, key: int, new: FurnaceChannel):
         self.channels[key] = new
 
-    def get(self, ch: int, cell: Cell) -> str:
-        # Don't use this for effects
+    def get(self, ch: int, cell: Cell) -> FurnaceCell | None:
+        # You shouldn't need this method most of the time
+        # since the string one returns defaults
+        # Especially don't use this for effects
         assert cell is not Cell.EFFECT, "use getEffects instead!"
         myCell = self[ch][cell]
-        assert isinstance(myCell, str)
+        assert isinstance(myCell, FurnaceCell) or myCell is None
         return myCell
+
+    def getStringOf(self, ch: int, cell: Cell) -> str:
+        assert cell is not Cell.EFFECT, "use getEffectStrings instead!"
+        channel = self[ch]
+        match cell:
+            case Cell.NOTE:
+                return (
+                    channel.note.string
+                    if channel.note is not None
+                    else BLANK_NOTE
+                )
+            case Cell.INSTRUMENT:
+                return (
+                    channel.instrument.string
+                    if channel.instrument is not None
+                    else BLANK_INSTRUMENT
+                )
+            case Cell.VOLUME:
+                return (
+                    channel.volume.string
+                    if channel.volume is not None
+                    else BLANK_VOLUME
+                )
 
     def getEffects(self, ch: int) -> list[FurnaceEffect]:
         return self[ch].effects
@@ -144,7 +235,7 @@ class FurnaceLine:
     def getEffectStrings(self, ch: int) -> list[str]:
         return [e.string for e in self.getEffects(ch)]
 
-    def set(self, ch: int, cell: Cell, newCellValue: str):
+    def set(self, ch: int, cell: Cell, newCellValue: FurnaceCell):
         """Please use this method instead of setting properties directly."""
         if cell == Cell.EFFECT:
             raise SystemExit(
@@ -183,13 +274,13 @@ class FurnaceLine:
             # But this shouldn't happen for actual VGM files... I think.
             return True
 
-    def getString(self, effectColumns: list[int]) -> str:
+    def getFullString(self, effectColumns: list[int]) -> str:
         # passes in effectColumns from context cuz the line doesn't know how many there are by itself
         output = ""
-        for ch, channel in enumerate(self.channels):
-            note = channel[Cell.NOTE]
-            inst = channel[Cell.INSTRUMENT]
-            vol = channel[Cell.VOLUME]
+        for ch in range(len(self.channels)):
+            note = self.getStringOf(ch, Cell.NOTE)
+            inst = self.getStringOf(ch, Cell.INSTRUMENT)
+            vol = self.getStringOf(ch, Cell.VOLUME)
 
             effects = self.getEffectStrings(ch)
             padded = effects + [BLANK_EFFECT] * \
@@ -199,7 +290,7 @@ class FurnaceLine:
         return output
 
     def debugString(self) -> str:
-        return self.getString(self.effectCounts())
+        return self.getFullString(self.effectCounts())
 
     def isUnchanged(self) -> bool:
         return all(channel.isBlank() for channel in self.channels)

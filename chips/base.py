@@ -1,7 +1,7 @@
 from __future__ import annotations
 import os
+from furnacehelper import hzToNoteName, Cell, formatEffect, FurnaceCell, FurnaceNote, FurnaceInstrument, FurnaceVolume, FurnaceEffect
 from furnacefiles import Sample, Instrument, Wavetable
-from furnacehelper import hzToNoteName, Cell, formatEffect
 from typing import TYPE_CHECKING, Sequence
 from collections.abc import Hashable
 
@@ -12,13 +12,16 @@ if TYPE_CHECKING:
 # This clutters up the debug like crazy, disabling it
 SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG = False
 
+
 def signed8(data: int) -> int:
     # reinterpret an unsigned byte as signed, like an (int8_t) cast in C
     return (data ^ 0x80) - 0x80
 
+
 def bit(data: int, bitIndex: int) -> int:
     # Helper method based off a similar one from MAME
     return (data >> bitIndex) & 1
+
 
 # BASE_FURNACE_DEFAULT_EFFECTS: Furnace's initial state is equal to these, so we don't need to write them on row 1
 BASE_FURNACE_DEFAULT_EFFECTS: set[str] = {"E580"}
@@ -27,6 +30,7 @@ BASE_FURNACE_DEFAULT_EFFECTS: set[str] = {"E580"}
 # TODO: look into that. It's possible that this is just ALL effects but I didn't want to miss something.
 #  If someone can confirm this, this could be removed / replaced with a set of NON-persistent effects if there are any.
 BASE_PERSISTENT_EFFECTS: set[str] = {"08", "E5"}  # Effects for de-dupeing
+
 
 class Chip:
     """Common interface for all the chip handlers."""
@@ -40,10 +44,19 @@ class Chip:
 
     VOLUME_ZERO_IS_NOTE_OFF: bool = True  # most but not all chips
 
-    CHIP_FURNACE_DEFAULT_EFFECTS: set[str] = set()  # chip-specific, redefine in chip subclasses as needed
-    CHIP_PERSISTENT_EFFECTS: set[str] = set()       # chip-specific, redefine in chip subclasses as needed
+    # get this from https://github.com/tildearrow/furnace/blob/master/papers/format.md
+    # used in writing furnace project files
+    # stored in the class instead of a table because some chips have multiple
+    # and might want to change theirs at runtime
+    FURNACE_CHIP_ID: int
 
-    SHOULD_APPLY_DETUNE = True  # I THINK this is safe? If you get bad detuning turn this off
+    # chip-specific, redefine these in chip subclasses as needed
+    CHIP_FURNACE_DEFAULT_EFFECTS: set[str] = set()
+    # chip-specific, redefine these in chip subclasses as needed
+    CHIP_PERSISTENT_EFFECTS: set[str] = set()
+
+    # I THINK this is safe? If you get bad detuning turn this off
+    SHOULD_APPLY_DETUNE = True
 
     @property
     def FURNACE_DEFAULT_EFFECTS(self) -> set[str]:
@@ -96,15 +109,20 @@ class Chip:
         dualChannels = self.BASE_CHANNELS * dual
         return [c for c in range(dualChannels, self.BASE_CHANNELS+dualChannels)]
 
-    def write(self, channel: int, cell: Cell, data: str, ctx: ContextManager, line=None):
-        ctx.writeCell((self.NAME, channel), cell, data, line)
+    def write(self, channel: int, cell: Cell, cellValue: FurnaceCell, ctx: ContextManager, line=None):
+        ctx.writeCell((self.NAME, channel), cell, cellValue, line)
 
-    def writeNote(self, channel: int, noteName: str, ctx: ContextManager, instrument=-1, line=None):
+    def writeNote(
+            self, channel: int, noteName: str, ctx: ContextManager,
+            instrument=-1, hz: float | None = None, line=None
+    ):
+        noteClass = FurnaceNote(noteName, hz=hz)
         # Writes a note manually
-        self.write(channel, Cell.NOTE, f"{noteName}", ctx, line)
+        self.write(channel, Cell.NOTE, noteClass, ctx, line)
         if instrument >= 0:
             # Could possibly put the instrument part into a different function, not sure if needed.
-            self.write(channel, Cell.INSTRUMENT, f"{instrument:02X}", ctx, line)
+            instrumentClass = FurnaceInstrument(f"{instrument:02X}")
+            self.write(channel, Cell.INSTRUMENT, instrumentClass, ctx, line)
 
     def applyDetune(self, channel: int, detune: int | None, ctx: ContextManager):
         if detune is None:
@@ -114,24 +132,24 @@ class Chip:
         else:
             ctx.debug.write(f"Warning: discarded {self.variantName} detune E5{
                 detune:02X} on channel {channel} because detune isn't implemented "
-                            f"for this chip!!\n")
+                f"for this chip!!\n")
 
     def writeNoteFromHz(self, channel: int, hz: float, ctx: ContextManager, instrument=-1):
         noteName, detune = hzToNoteName(hz)
         # Writes note plus instrument. Maybe change this logic later...
-        self.writeNote(channel, noteName, ctx, instrument)
+        self.writeNote(channel, noteName, ctx, instrument, hz=hz)
         self.applyDetune(channel, detune, ctx)
 
     def writeNoteOff(self, channel: int, ctx: ContextManager):
         prev_collisions = ctx.collisions[Cell.NOTE]
-        self.write(channel, Cell.NOTE, "OFF", ctx)
+        noteClass = FurnaceNote("OFF")
+        self.write(channel, Cell.NOTE, noteClass, ctx)
 
-        # TODO bad janky hack to prevent note off from inflating collision count
+        # TODO: bad janky hack to prevent note off from inflating collision count
         if ctx.collisions[Cell.NOTE] != prev_collisions:
             ctx.collisions[Cell.NOTE] -= 1
 
     def writeVolume(self, channel: int, volume: int, ctx: ContextManager, force: bool = False):
-
         if not force and volume == self.lastVolume[channel]:
             return
         self.lastVolume[channel] = volume
@@ -148,7 +166,8 @@ class Chip:
         #     if currentNote is None or isBlank(currentNote):
         #         self.writeNoteOff(channel, ctx)
 
-        self.write(channel, Cell.VOLUME, f"{volume:02X}", ctx)
+        volumeClass = FurnaceVolume(f"{volume:02X}")
+        self.write(channel, Cell.VOLUME, volumeClass, ctx)
 
     def writeEffect(self, channel: int, effectName: int, effectParameter: int,
                     ctx: ContextManager, wideParameter=False) -> bool:
@@ -162,7 +181,8 @@ class Chip:
 
         value = formatEffect(effectName, effectParameter,
                              wideParameter=wideParameter)
-        self.write(channel, Cell.EFFECT, value, ctx)
+        effectClass = FurnaceEffect(value)
+        self.write(channel, Cell.EFFECT, effectClass, ctx)
         return True
 
     def place_effect(self, channelRange: Sequence[int], effectName: int, effectParameter: int,
@@ -189,16 +209,21 @@ class Chip:
     def write_instrument_file(self, inst: int, instrument: Instrument, ctx: ContextManager):
         ctx.debug.write(f"-=- Instrument {inst} -=-\n\n")
 
-        filepath = f"{
-            ctx.instrument_dir}/{ctx.song_name} - {self.variantName}_{inst:02}.fui"
-        data = instrument.get_instrument_data(ctx)
+        # asset file writing behavior
+        if ctx.legacy:
+            filepath = f"{
+                ctx.assetDir}/{ctx.song_name} - {self.variantName}_{inst:02}.fui"
+            fileData = instrument.get_instrument_data(ctx, file=True)
 
-        # overwrite previous files
-        if os.path.exists(filepath):
-            os.remove(filepath)
+            # overwrite previous files
+            if os.path.exists(filepath):
+                os.remove(filepath)
 
-        with open(filepath, 'wb') as ifile:
-            ifile.write(data)
+            with open(filepath, 'wb') as ifile:
+                ifile.write(fileData)
+
+        furData = instrument.get_instrument_data(ctx, file=False)
+        ctx.instruments.append(furData)
 
         ctx.debug.write(f"-=- End Instrument {inst} -=-\n")
 
@@ -213,18 +238,23 @@ class Chip:
 
     def write_wavetable_files(self, wavetables: list[Wavetable], ctx: ContextManager):
         ctx.debug.write("-=- Wavetable Info -=-\n")
-        for i, inst in enumerate(wavetables):
-            filepath = f"{
-                ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{i:02}.fuw"
-            ctx.debug.write(f"Wavetable: {i}\n")
-            data = inst.get_wavetable_data()
+        for i, wavetable in enumerate(wavetables):
+            # asset file writing behavior
+            if ctx.legacy:
+                filepath = f"{
+                    ctx.assetDir}/{ctx.song_name} - {self.NAME}_{i:02}.fuw"
+                ctx.debug.write(f"Wavetable: {i}\n")
+                fileData = wavetable.get_wavetable_data(file=True)
 
-            # overwrite previous files
-            if os.path.exists(filepath):
-                os.remove(filepath)
+                # overwrite previous files
+                if os.path.exists(filepath):
+                    os.remove(filepath)
 
-            with open(filepath, 'wb') as wfile:
-                wfile.write(data)
+                with open(filepath, 'wb') as wfile:
+                    wfile.write(fileData)
+
+            furData = wavetable.get_wavetable_data(file=False)
+            ctx.wavetables.append(furData)
 
         ctx.debug.write("-=- End Wavetable Info -=-\n")
 
@@ -236,14 +266,29 @@ class Chip:
             )
 
     def write_sample_files(self, ctx: ContextManager):
+        if not self.samples:
+            return
+        os.makedirs(ctx.assetDir, exist_ok=True)
+        print(
+            f"{self.variantName}: {len(self.samples)} sample(s) written to "
+            f"{ctx.assetDir} as .wav. These are NOT included in the .fur - "
+            "import them manually. They might sound wrong too: loop points "
+            "aren't written yet, so Furnace treats each one as a one-shot by default."
+        )
         ctx.debug.write("-=- Sample Info -=-\n")
         for i, sample in enumerate(self.samples):
-            filepath = f"{ctx.instrument_dir}/{ctx.song_name} - {self.NAME}_{i:02}.wav"
-            ctx.debug.write(f"Sample {i}: {sample.name}, {len(sample.data)} bytes\n")
+            # don't care about legacy behavior here until samples are properly imported
+            filepath = f"{
+                ctx.assetDir}/{ctx.song_name} - {self.NAME}_{i:02}.wav"
+            ctx.debug.write(f"Sample {i}: {sample.name}, {
+                            len(sample.data)} bytes\n")
+
             if os.path.exists(filepath):
                 os.remove(filepath)
+
             with open(filepath, "wb") as wfile:
                 wfile.write(sample.get_sample_data())
+
         ctx.debug.write("-=- End Sample Info -=-\n")
 
     def debugPrintCommand(self, register: int, data: int, dual: bool, ctx: ContextManager):
@@ -291,7 +336,7 @@ class Chip:
             self.SAMPLE_CACHE[key] = number
             self.samples.append(Sample(data, name, rate))
         return number
-    
+
     def parse_data_block(self, blockType: int, payload: bytes, ctx: ContextManager):
         """Called for every VGM data block. Chips that use data blocks can override this."""
         pass
@@ -303,4 +348,5 @@ class Chip:
             variant = self.variantName
         if generalName is None:
             generalName = self.NAME
-        print(f"Warning: {variant} is a separate chip from {generalName} in Furnace!")
+        print(f"Warning: {variant} is a separate chip from {
+              generalName} in Furnace!")

@@ -16,6 +16,7 @@ def saa1099Hz(frequency, octave: int, clock):
 
 class SAA1099(Chip):
     NAME = "SAA1099"
+    FURNACE_CHIP_ID = 0x97  # TODO: check this? it's the legacy one right?
 
     CHIP_PERSISTENT_EFFECTS = {"10", "11", "12"}  # mode, noise freq, envelope (pan is already handled by base)
     CHIP_FURNACE_DEFAULT_EFFECTS = {

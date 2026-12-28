@@ -37,6 +37,7 @@ SHARED_WAVE_CHANNEL = 3     # ch4 and ch5 share a block on the K051649 (but not 
 
 class K051649(Chip):
     NAME = "K051649"
+    FURNACE_CHIP_ID = 0xA1
 
     VOLUME_ZERO_IS_NOTE_OFF = False  # key off is a separate thing
     WAVETABLE_OUTPUT = True
