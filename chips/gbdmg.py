@@ -92,70 +92,67 @@ class GBDMG(Chip):
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip, 4)
-        # TODO: There actually are real released games with dual GB chips!! support this
+        # yes, GB dual chip really exists:
+        # https://vgmrips.net/packs/pack/heiankyo-alien-game-boy
 
         # full chip state stored here
-        self.snd_regs = [0] * 0x30
+        self.snd_regs = [[0] * 0x30 for _ in range(self.CHIP_COUNT)] # two banks
 
         # helper variables
         self.pendingNote = [False] * self.CHANNELS
         self.lastNote: list[str | None] = [None] * self.CHANNELS
 
-        self.waves: list[bytes] = []  # distinct wave RAM contents, in order
-        self.waveDirty = False  # wave RAM written since the last settle
-        self.waveIndex: int | None = None  # which wavetable is loaded right now
+        self.waves: list[bytes] = []  # distinct wave RAM contents, in order (intentionally not per-chip)
+        self.waveDirty = [False] * self.CHIP_COUNT  # wave RAM written since the last settle
+        self.waveIndex: list[int | None] = [None] * self.CHIP_COUNT  # which wavetable is loaded right now
 
-    @property
-    def AUD1SWEEP(self) -> int:
-        return self.snd_regs[gbReg.NR10]
+    def AUD1SWEEP(self, whichChip: int) -> int:
+        return self.snd_regs[whichChip][gbReg.NR10]
 
-    @property
-    def AUDTERM(self) -> int:
-        return self.snd_regs[gbReg.NR51]
+    def AUDTERM(self, whichChip: int) -> int:
+        return self.snd_regs[whichChip][gbReg.NR51]
 
-    @property
-    def AUDENA(self) -> int:
-        return self.snd_regs[gbReg.NR52]
+    def AUDENA(self, whichChip: int) -> int:
+        return self.snd_regs[whichChip][gbReg.NR52]
 
-    @property
-    def audioOn(self) -> bool:
+    def audioOn(self, whichChip: int) -> bool:
         # snd_control.on in libvgm
-        return bool(self.AUDENA & 0x80)
+        return bool(self.AUDENA(whichChip) & 0x80)
 
-    @property
-    def AUD4POLY(self) -> int:
-        return self.snd_regs[gbReg.NR43]
+    def AUD4POLY(self, whichChip: int) -> int:
+        return self.snd_regs[whichChip][gbReg.NR43]
 
     def channelPanning(self, channel) -> tuple[int | None, int | None]:
-        assert channel < self.BASE_CHANNELS
-        left = GB_MAX_PANNING if bit(self.AUDTERM, 4 + channel) else 0
-        right = GB_MAX_PANNING if bit(self.AUDTERM, channel) else 0
+        whichChip, localChannel = divmod(channel, self.BASE_CHANNELS)
+        left = GB_MAX_PANNING if bit(self.AUDTERM(whichChip), 4 + localChannel) else 0
+        right = GB_MAX_PANNING if bit(self.AUDTERM(whichChip), localChannel) else 0
         if not (left or right):
             return None, None  # silence will happen via volume 0
         return left, right
 
     def getChannelControl(self, channel: int, attribute: int) -> int:
-        assert self.BASE_CHANNELS > channel >= 0, "channel out of bounds!"
-        return self.snd_regs[channel * 5 + attribute]
+        assert self.CHANNELS > channel >= 0, "channel out of bounds!"
+        whichChip, localChannel = divmod(channel, self.BASE_CHANNELS)
+        return self.snd_regs[whichChip][localChannel * 5 + attribute]
 
     def lengthTimer(self, channel):
         # AUD*LEN
         # "<base> + 1 controls the length timer"
         AUDXLEN = self.getChannelControl(channel, 1)
-        if channel == 2:
+        if (channel % self.BASE_CHANNELS) == 2:
             return AUDXLEN
         else:
             # everything except the wavetable only has 6 bits
             return AUDXLEN & 0b0011_1111
 
     def duty(self, channel):
-        assert channel < 2, "only the first and second channels have duty!"
+        assert (channel % self.BASE_CHANNELS) < 2, "only the first and second channels have duty!"
         AUDXLEN = self.getChannelControl(channel, 1)
         return (AUDXLEN & 0b1100_0000) >> 6  # only the top two bits
 
     def volume(self, ch: int) -> int:
-        if ch == 2:  # wave: NR32 bits 5-6 are a SHIFT
-            AUD3LEVEL = self.getChannelControl(2, 2)
+        if (ch % self.BASE_CHANNELS) == 2:  # wave: NR32 bits 5-6 are a SHIFT
+            AUD3LEVEL = self.getChannelControl(ch, 2)
             outputLevelShift = (AUD3LEVEL & 0b0110_0000) >> 5  # We only want bits 5 and 6
             return (0, 15, 11, 7)[outputLevelShift]  # need to manually map it cuz thats how furnace goes
         else:
@@ -163,8 +160,8 @@ class GBDMG(Chip):
             return AUDXENV >> 4  # only the top 4 bits
 
     def dacOn(self, ch: int) -> bool:
-        if ch == 2:
-            AUD3ENA = self.getChannelControl(2, 0)
+        if (ch % self.BASE_CHANNELS) == 2:
+            AUD3ENA = self.getChannelControl(ch, 0)
             return bool(AUD3ENA & 0x80)  # only bit 7
         else:
             AUDXENV = self.getChannelControl(ch, 2)
@@ -174,7 +171,7 @@ class GBDMG(Chip):
 
     def period(self, channel: int):
         # for first, second, and third channels only
-        assert channel < 3, "noise doesn't have a period!"
+        assert (channel % self.BASE_CHANNELS) < 3, "noise doesn't have a period!"
         AUDXLOW = self.getChannelControl(channel, 3)
         AUDXHIGH = self.getChannelControl(channel, 4)
         highPeriod = AUDXHIGH & 0b0000_0111  # only the low 3 bits are the period
@@ -184,19 +181,19 @@ class GBDMG(Chip):
         # for the tonal channels
         return self.CLOCK_SPEED / (32 * (2048 - period))
 
-    def noiseNote(self) -> str:
+    def noiseNote(self, whichChip) -> str:
         # remove bit 3 which is LFSR width
-        return NOISE_NOTE[self.AUD4POLY & 0xF7]
+        return NOISE_NOTE[self.AUD4POLY(whichChip) & 0xF7]
 
-    def settleWave(self):
+    def settleWave(self, whichChip: int):
         """Drivers clear the DAC, rewrite wave RAM with commands, then
         switch the DAC back on. DAC-enable is the moment the waveform has
         settled."""
-        self.waveDirty = False
-        wave = bytes(self.snd_regs[gbReg.AUD3W0:gbReg.AUD3WF + 1]) # We already have the whole wave in memory!
+        self.waveDirty[whichChip] = False
+        wave = bytes(self.snd_regs[whichChip][gbReg.AUD3W0:gbReg.AUD3WF + 1]) # We already have the whole wave in memory!
         if wave not in self.waves:
             self.waves.append(wave)
-        self.waveIndex = self.waves.index(wave)
+        self.waveIndex[whichChip] = self.waves.index(wave)
 
     def parse_command(self, _cmd: int, operands: list[int], ctx: ContextManager):
         # 0xB3 aa dd : GameBoy DMG, write value dd to register aa
@@ -212,25 +209,25 @@ class GBDMG(Chip):
         if register == gbReg.NR52:
             if not data & 0x80:
                 # We're powering off...
-                self.snd_regs[0x00:0x17] = [0] * 0x17  # ...most stuff gets cleared but wave RAM survives
+                self.snd_regs[int(dual)][0x00:0x17] = [0] * 0x17  # ...most stuff gets cleared but wave RAM survives
 
-            self.snd_regs[gbReg.NR52] = data & 0x80  # only bit 7 of NR52 is writable
+            self.snd_regs[int(dual)][gbReg.NR52] = data & 0x80  # only bit 7 of NR52 is writable
             return
 
-        if not self.audioOn:
+        if not self.audioOn(dual):
             return  # libvgm: all other writes are discarded while powered off
 
         if 0x17 <= register <= 0x1F:
             self.reportUnknownRegister(register, data, ctx)
             return
 
-        self.snd_regs[register] = data
+        self.snd_regs[int(dual)][register] = data
 
         if gbReg.AUD3W0 <= register <= gbReg.AUD3WF:    # Wrote to the wave registers
-            self.waveDirty = True  # Mark that
-        elif register == gbReg.NR30 and data & 0x80 and self.waveDirty:
+            self.waveDirty[int(dual)] = True  # Mark that
+        elif register == gbReg.NR30 and data & 0x80 and self.waveDirty[int(dual)]:
             # Wave is switching back on and wave RAM changed in the meantime.
-            self.settleWave()
+            self.settleWave(dual)
 
         localChannel, field = divmod(register, 5)
         if localChannel < self.BASE_CHANNELS and field == 4 and data & 0x80:
@@ -247,7 +244,7 @@ class GBDMG(Chip):
                 hz = self.hz(period)
                 noteName, detune = hzToNoteName(hz)
             else:
-                noteName, detune = self.noiseNote(), None # noise has no detune
+                noteName, detune = self.noiseNote(whichChip), None # noise has no detune
 
             if self.dacOn(ch) and self.volume(ch):  # Don't do anything unless we can actually play
                 self.applyDetune(ch, detune, ctx)   # Always apply detune
@@ -278,10 +275,10 @@ class GBDMG(Chip):
 
                 # duty
                 self.writeEffect(ch, 0x12, self.duty(ch), ctx)
-            elif localCh == 2 and self.waveIndex is not None:
-                self.writeEffect(ch, 0x10, self.waveIndex, ctx)
+            elif localCh == 2 and self.waveIndex[whichChip] is not None:
+                self.writeEffect(ch, 0x10, self.waveIndex[whichChip], ctx)
             elif localCh == 3: # Noise-exclusive effects
-                lsfrWidth = (self.AUD4POLY >> 3) & 1 # 0 = long, 1 = short
+                lsfrWidth = (self.AUD4POLY(whichChip) >> 3) & 1 # 0 = long, 1 = short
                 self.writeEffect(ch, 0x11, lsfrWidth, ctx)
 
 
