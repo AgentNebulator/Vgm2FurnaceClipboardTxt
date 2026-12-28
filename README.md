@@ -18,6 +18,8 @@ Currently supports:
 - SCC (K051649)
 - Mikey (Lynx)
 - ES5503 (Apple IIgs)
+- SN76489 and variants (including T6W28 which I don't believe has other tools)
+- Game Boy
 
 We may incorporate a few more chips, with a focus on ones that don't have other good tools ...and excluding ones where it doesn't make sense to make rips in a tracker at all (looking at you, Genesis)!
 

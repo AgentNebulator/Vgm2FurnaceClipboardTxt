@@ -115,8 +115,9 @@ class ContextManager:
         for chip in self.chips.values():
             if chip.DUAL:
                 print(
-                    f"It looks like {chip.variantName} is a dual-chip! "
-                    f"Support is preliminary, so there might be bugs."
+                    f"Note: {chip.variantName} is a dual-chip! "
+                    f"Make sure to account for this in Furnace "
+                    f"(eg: by creating multiple instances of the chip)."
                 )
             kindsOfFileOutput = [name for flag, name in (
                 (chip.INSTRUMENT_OUTPUT, "instruments"),

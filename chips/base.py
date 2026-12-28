@@ -23,41 +23,12 @@ def bit(data: int, bitIndex: int) -> int:
     return (data >> bitIndex) & 1
 
 
-DIV_INSTRUMENT_VERSION = 232
-
-
-def macroBlock(code: int, values: list[int], wordSize: int = 2,
-               loop: int = 0xFF, release: int = 0xFF, speed: int = 1) -> bytearray:
-    # code, length, loop, release, mode, flags, delay, speed, then length*wordSize of data
-    # 8-bit unsigned, 16-bit signed, 32-bit signed
-    sizeBits = {1: 0, 2: 2, 4: 3}[wordSize]
-    block = bytes([code, len(values), loop, release,
-                   0x00,  # mode: 0 normal, 1 ADSR, 2 LFO
-                   sizeBits << 6,  # bits 6-7 word size, 1-2 type, 0 open in editor
-                   0x00,  # delay
-                   speed])
-    for v in values:
-        block += v.to_bytes(wordSize, "little", signed=(wordSize > 1))
-    return bytearray(block)
-
-
-def macroFeature(*blocks: bytearray) -> tuple[bytes, bytearray]:
-    payload = bytearray()
-    for block in blocks:
-        payload += block
-    payload += bytes([0xFF])
-    return b"MA", payload
-
-
-def sampleFeature(sampleIndex: int) -> tuple[bytes, bytearray]:
-    payload = bytearray()
-    payload += sampleIndex.to_bytes(2, "little")   # initSample
-    payload += bytes([0b010])                      # useSample, bit 1
-    # waveLen, unused without useWave
-    payload += bytes([0])
-
-
+# BASE_FURNACE_DEFAULT_EFFECTS: Furnace's initial state is equal to these, so we don't need to write them on row 1
 BASE_FURNACE_DEFAULT_EFFECTS: set[str] = {"E580"}
+
+# BASE_PERSISTENT_EFFECTS: Effects that are persistent and don't need to be written twice in a row.
+# It's possible that this is just ALL effects but I didn't want to miss something. If someone can confirm this,
+# this could be removed or replaced with a set of NON-persistent effects if there are any.
 BASE_PERSISTENT_EFFECTS: set[str] = {"08", "E5"}  # Effects for de-dupeing
 
 
@@ -79,9 +50,9 @@ class Chip:
     # and might want to change theirs at runtime
     FURNACE_CHIP_ID: int
 
-    # redefine these in chip subclasses as needed
+    # chip-specific, redefine these in chip subclasses as needed
     CHIP_FURNACE_DEFAULT_EFFECTS: set[str] = set()
-    # redefine these in chip subclasses as needed
+    # chip-specific, redefine these in chip subclasses as needed
     CHIP_PERSISTENT_EFFECTS: set[str] = set()
 
     # I THINK this is safe? If you get bad detuning turn this off
@@ -128,8 +99,6 @@ class Chip:
         self.samples: list[Sample] = []
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
-        # TODO: There's a lot of reused code in the subclass implementations, maybe there could be a shared wrapper
-        #  that calls stuff like dualSanityCheck and gets the register and data from operands?
         raise NotImplementedError(
             f"{type(self).__name__} has no parse_command yet")
 
