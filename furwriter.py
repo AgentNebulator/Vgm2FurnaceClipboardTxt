@@ -122,7 +122,7 @@ class ProjectFileWriter:
     def __init__(self, effectColumns: list[int], ctx: ContextManager):
         self.pal: bool = ctx.pal
         self.chipIds: list[int] = [
-            chip.FURNACE_CHIP_ID for chip in ctx.chips.values()
+            chip.FURNACE_CHIP_ID for chip in ctx.chips.values() for _ in range(chip.CHIP_COUNT)
         ]
 
         self.channelsNum: int = len(effectColumns)
