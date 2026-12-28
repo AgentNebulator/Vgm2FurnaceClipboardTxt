@@ -133,7 +133,7 @@ class ProjectFileWriter:
         self.effectColumnsList: list[int] = effectColumns
 
         self.ctx: ContextManager = ctx
-        self.furPath = ctx.furFilePath
+        self.furPath: str = ctx.furFilePath
 
     def makeFileHeader(self) -> bytearray:
         headerData = bytearray(b"-Furnace module-")

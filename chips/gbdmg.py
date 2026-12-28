@@ -78,8 +78,9 @@ NOISE_NOTE = {
 }
 
 GB_MAX_PANNING = 0xF
-# 0x11 and 0xFF (and everything in-between) sound the same, it's just a matter of taste.
-# You can change this to 0x1 if you want.
+# 0811 and 08FF (and everything in between) sound the same, it's just a matter of taste for how they look
+# I like 08FF better because it matches all other chips and is most visually obvious.
+# You can change this to 0x1 if you want in your build.
 
 class GBDMG(Chip):
     NAME = "GBDMG"  # Game Boy DMG
@@ -127,7 +128,7 @@ class GBDMG(Chip):
         left = GB_MAX_PANNING if bit(self.AUDTERM(whichChip), 4 + localChannel) else 0
         right = GB_MAX_PANNING if bit(self.AUDTERM(whichChip), localChannel) else 0
         if not (left or right):
-            return None, None  # silence will happen via volume 0
+            return None, None  # silence will be produced via volume 0
         return left, right
 
     def getChannelControl(self, channel: int, attribute: int) -> int:
@@ -169,7 +170,7 @@ class GBDMG(Chip):
             # (initial volume = 0, envelope = decreasing) turns the DAC off"
             return bool(AUDXENV & 0b1111_1000)
 
-    def period(self, channel: int):
+    def period(self, channel: int) -> int:
         # for first, second, and third channels only
         assert (channel % self.BASE_CHANNELS) < 3, "noise doesn't have a period!"
         AUDXLOW = self.getChannelControl(channel, 3)
@@ -177,8 +178,7 @@ class GBDMG(Chip):
         highPeriod = AUDXHIGH & 0b0000_0111  # only the low 3 bits are the period
         return (highPeriod << 8) | AUDXLOW  # concatenate the low to the high
 
-    def hz(self, period) -> float:
-        # for the tonal channels
+    def hz(self, period) -> float: # for the tonal channels
         return self.CLOCK_SPEED / (32 * (2048 - period))
 
     def noiseNote(self, whichChip) -> str:
@@ -275,8 +275,10 @@ class GBDMG(Chip):
 
                 # duty
                 self.writeEffect(ch, 0x12, self.duty(ch), ctx)
-            elif localCh == 2 and self.waveIndex[whichChip] is not None:
-                self.writeEffect(ch, 0x10, self.waveIndex[whichChip], ctx)
+            elif localCh == 2:
+                index = self.waveIndex[whichChip]
+                if index is not None:
+                    self.writeEffect(ch, 0x10, index, ctx)
             elif localCh == 3: # Noise-exclusive effects
                 lsfrWidth = (self.AUD4POLY(whichChip) >> 3) & 1 # 0 = long, 1 = short
                 self.writeEffect(ch, 0x11, lsfrWidth, ctx)

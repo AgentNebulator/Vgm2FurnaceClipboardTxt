@@ -61,14 +61,14 @@ VGM_TO_FURNACE: dict[str, FurnaceChip | None] = {
     "K053260":      FurnaceChip("K053260", 0xcc, 4),
     "Pokey":        FurnaceChip("POKEY", 0x94, 4),
     "QSound":       FurnaceChip("QSOUND", 0xe0, 19),
-    "SCSP":        None,
+    "SCSP":        None,    # This is supported by another fork but you should just do that in a DAW so idc
     "WSwan":        FurnaceChip("SWAN", 0x96, 4),
     "VSU":          FurnaceChip("VBOY", 0x9c, 6),
     "SAA1099":      FurnaceChip("SAA1099", 0x97, 6),
     "ES5503":       FurnaceChip("ES5503", 0xd2, 32, fork="Furnace-B"),
     "ES5506":       FurnaceChip("ES5506", 0xb1, 32),
     "X1_010":       FurnaceChip("X1_010", 0xb0, 16),
-    "C352":        None,
+    "C352":        None,    # This is supported by another fork but you should just do that in a DAW so idc
     "GA20":         FurnaceChip("GA20", 0xc7, 4),
     "Mikey":        FurnaceChip("LYNX", 0xa8, 4),
     "K007232":      FurnaceChip("K007232", 0xc6, 2),
