@@ -52,7 +52,7 @@ def formatEffect(effectName: int, effectParameter: int, wideParameter=False):
 # superclass for polymorphism
 
 
-class FurnaceCell():
+class FurnaceCell:
     def __init__(self, string: str):
         self.string: str = string
 
@@ -99,9 +99,9 @@ class FurnaceVolume(FurnaceCell):
 
 class FurnaceEffect(FurnaceCell):
     def __init__(self, string: str, isInstrumentParam: bool = False):
+        super().__init__(string)
         assert re.fullmatch("[0-9A-F]{4}", string)
 
-        self.string = string
         # this currently does nothing but I think it'll be useful
         # for chips which write instrument files
         self.isInstrumentParam: bool = isInstrumentParam
@@ -122,8 +122,8 @@ class FurnaceEffect(FurnaceCell):
     def value(self) -> str:
         return self.string[2:4]
 
-    def getInts(self) -> (int, int):
-        return (int(self.type(), 16), int(self.value(), 16))
+    def getInts(self) -> tuple[int, int]:
+        return int(self.type(), 16), int(self.value(), 16)
 
 
 class FurnaceChannel:

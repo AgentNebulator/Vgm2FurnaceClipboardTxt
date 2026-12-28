@@ -267,6 +267,12 @@ class Chip:
         if not self.samples:
             return
         os.makedirs(ctx.assetDir, exist_ok=True)
+        print(
+            f"{self.variantName}: {len(self.samples)} sample(s) written to "
+            f"{ctx.assetDir} as .wav. These are NOT included in the .fur - "
+            "import them manually. They might sound wrong too: loop points "
+            "aren't written yet, so Furnace treats each one as a one-shot by default."
+        )
         ctx.debug.write("-=- Sample Info -=-\n")
         for i, sample in enumerate(self.samples):
             # don't care about legacy behavior here until samples are properly imported

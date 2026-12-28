@@ -310,7 +310,7 @@ class WSwan(Chip):
 
         row = self.pcmNoteRow
         self.writeNote(1, PCM_REFERENCE_NOTE, ctx, instrument,
-                       ctx.lines[row] if row < len(ctx.lines) else None)
+                       line=ctx.lines[row] if row < len(ctx.lines) else None)
         self.lastNote[1] = PCM_REFERENCE_NOTE
         ctx.debug.write(f"{self.variantName} Flushed PCM sample {self.pcmIndex}: "
                         f"{len(data)} bytes over {span} frames -> {rate} Hz\n")

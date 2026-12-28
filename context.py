@@ -4,7 +4,7 @@ from typing import TextIO
 from chips import CHIP_CLASSES
 from chips.base import Chip
 from vgmtables import VGM_TO_FURNACE, CHIP_CLOCKS
-from furnacehelper import CLIPBOARD_STRING, patternHeader, FurnaceEffect, FurnaceLine, Cell, FurnaceCell, isBlank, PATTERN_SIZE
+from furnacehelper import CLIPBOARD_STRING, patternHeader, FurnaceLine, Cell, FurnaceCell, isBlank, PATTERN_SIZE
 
 try:
     import gzip

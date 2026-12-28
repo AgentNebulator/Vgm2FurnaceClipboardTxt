@@ -104,6 +104,7 @@ class Wavetable:
 class Instrument:
     TYPE: int  # .fui instrument type number
     MAGIC: bytes = b"FINS"  # mainline Furnace compatibility
+    SONG_MAGIC: bytes = b"INS2"
     VERSION: int = DIV_INSTRUMENT_VERSION
 
     def features(self, ctx: ContextManager) -> list[tuple[bytes, bytearray]]:
@@ -133,7 +134,7 @@ class Instrument:
             data += self.MAGIC
         else:
             # TODO: does this change on Furnace-B? it shouldn't but idk
-            data += b"INS2"
+            data += self.SONG_MAGIC
             data += len(featuralData).to_bytes(4, "little")
 
         data += self.VERSION.to_bytes(2, "little")

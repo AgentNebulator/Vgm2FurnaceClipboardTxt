@@ -4,8 +4,6 @@
 # -------------------------------
 
 import argparse
-import os
-
 from vgmtables import COMMAND_TO_CHIP, vgmOperandCount, CHIP_NAME_ALIASES
 from context import ContextManager
 from furwriter import makeFurFile

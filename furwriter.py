@@ -8,7 +8,7 @@ if TYPE_CHECKING:
 
 try:
     import zlib
-except:
+except ImportError:
     zlib = None
 
 # specify little-endianness
@@ -94,7 +94,7 @@ class ProjectFileWriter:
             effectsNum = len(line[Cell.EFFECT])
             anyEffectsPresent = effectsNum > 0
 
-            baseEffectBits = 0b0001_1000 * (anyEffectsPresent)
+            baseEffectBits = 0b0001_1000 * anyEffectsPresent
             lowExtEffectBit = 0b0010_0000 * \
                 (anyEffectsPresent and effectsNum > 1)
             hiExtEffectBit = 0b0100_0000 * \
@@ -132,7 +132,9 @@ class ProjectFileWriter:
             if volBit:
                 patternData += line[Cell.VOLUME].getInt().to_bytes(1, LE)
 
-            for effect in line[Cell.EFFECT]:
+            effects = line[Cell.EFFECT]
+            assert isinstance(effects, list)
+            for effect in effects:
                 effectType, effectValue = effect.getInts()
                 patternData += effectType.to_bytes(1, LE)
                 patternData += effectValue.to_bytes(1, LE)
@@ -175,7 +177,7 @@ class ProjectFileWriter:
                 newPattern += b"\x00"                # name (empty obvs)
                 newPattern += patternData
 
-                allPatternsData.append((newPattern))
+                allPatternsData.append(newPattern)
 
         return allPatternsData
 
@@ -224,8 +226,8 @@ class ProjectFileWriter:
         fileData += songInfoSize.to_bytes(4, LE)
 
         fileData += (0).to_bytes(1, LE)           # time base
-        fileData += (self.SPEED).to_bytes(1, LE)  # speed 1
-        fileData += (self.SPEED).to_bytes(1, LE)  # speed 2
+        fileData += self.SPEED.to_bytes(1, LE)  # speed 1
+        fileData += self.SPEED.to_bytes(1, LE)  # speed 2
         # initial arp time (ignored?)
         fileData += (1).to_bytes(1, LE)
 
@@ -277,11 +279,11 @@ class ProjectFileWriter:
 
         # pointers to instruments
         for i in range(instrumentsNum):
-            fileData += (assetPointerOffset).to_bytes(4, LE)
+            fileData += assetPointerOffset.to_bytes(4, LE)
             assetPointerOffset += len(self.instruments[i])
         # pointers to wavetables
         for i in range(wavetablesNum):
-            fileData += (assetPointerOffset).to_bytes(4, LE)
+            fileData += assetPointerOffset.to_bytes(4, LE)
             assetPointerOffset += len(self.wavetables[i])
         # pointers to samples
         # TODO: sample support!
@@ -290,7 +292,7 @@ class ProjectFileWriter:
 
         # pointers to patterns
         for i in range(patternsNum):
-            fileData += (assetPointerOffset).to_bytes(4, LE)
+            fileData += assetPointerOffset.to_bytes(4, LE)
             assetPointerOffset += len(patternsData[i])
 
         # specify pattern names
@@ -379,7 +381,7 @@ class ProjectFileWriter:
 
         # speed pattern (1 entry long, constant speed)
         fileData += (1).to_bytes(1, LE)
-        fileData += (self.SPEED).to_bytes(1, LE)
+        fileData += self.SPEED.to_bytes(1, LE)
         # speed pattern section is 16 long so pad out the rest
         for _ in range(15):
             # padding is 6 because thats the default speed
@@ -410,11 +412,6 @@ class ProjectFileWriter:
         for wave in self.wavetables:
             fileData += wave
         # TODO: sample support!
-        if samplesNum > 0:
-            print(
-                f"{samplesNum} samples skipped when writing Furnace project file."
-                "Please load them in manually."
-            )
 
         # PATTERNS
         for pattern in patternsData:
