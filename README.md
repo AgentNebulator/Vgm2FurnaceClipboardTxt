@@ -25,7 +25,7 @@ Most notable inaccuracies:
 - HuC6280 has weird buggy noise, so you may want to replace it with a rendered stem in your rip.
 - HuC6280 has no sample support.
 - VSU is very buggy especially with note lengths, you should adjust those by ear.
-- WonderSwan samples are a bit buggy
+- WonderSwan samples are a bit buggy.
 
 See the Issues tab for a list of other known bugs.
 
