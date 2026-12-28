@@ -1,7 +1,15 @@
 import struct
 import math
 from typing import TYPE_CHECKING
-from furnacehelper import PROJECT_FILE_FORMAT_VER, PATTERN_SIZE, CHROMATIC_SCALE, FurnaceLine, FurnaceChannel, Cell
+from furnacehelper import PROJECT_FILE_FORMAT_VER, PATTERN_SIZE, CHROMATIC_SCALE, FurnaceChannel, Cell
+
+if TYPE_CHECKING:
+    from context import ContextManager
+
+try:
+    import zlib
+except:
+    zlib = None
 
 # specify little-endianness
 # need this a LOT in here especially
@@ -9,9 +17,6 @@ LE = "little"
 
 # the note int corresponding to C-0
 NOTE_OFFSET = 60
-
-if TYPE_CHECKING:
-    from context import ContextManager
 
 
 class ProjectFileWriter():
@@ -225,12 +230,12 @@ class ProjectFileWriter():
         fileData += (1).to_bytes(1, LE)
 
         # ticks per second
-        # TODO: What Does This Even Do? (dj-khaled.jpg)
-        # i tried changing Base Tempo to PAL's 125 and this value stayed 60.0
+        # expressed as Base Tempo in GUI,
+        # but stores the float Hz value next to it
         if self.pal:
-            tps = struct.pack('<f', 50.0)
+            tps = struct.pack('<f', 50.0)  # 50Hz, 125 Base Tempo
         else:
-            tps = struct.pack('<f', 60.0)
+            tps = struct.pack('<f', 60.0)  # 60Hz, 150 Base Tempo
         fileData += tps
 
         fileData += (256).to_bytes(2, LE)      # pattern length
@@ -279,7 +284,7 @@ class ProjectFileWriter():
             fileData += (assetPointerOffset).to_bytes(4, LE)
             assetPointerOffset += len(self.wavetables[i])
         # pointers to samples
-        # TODO: support!
+        # TODO: sample support!
         for i in range(samplesNum):
             pass
 
@@ -415,8 +420,15 @@ class ProjectFileWriter():
         for pattern in patternsData:
             fileData += pattern
 
-        # print(fileData)
-        # print(len(fileData))
+        # optional compression because we can
+        # and it reduced the size of a test file by 85%
+        if zlib is None:
+            print(
+                "Your Python environment does not have zlib. This is fine,  "
+                "but be aware your .fur files are uncompressed and larger."
+            )
+        else:
+            fileData = zlib.compress(fileData)
 
         with open(self.furPath, 'wb') as outputFile:
             outputFile.write(fileData)
@@ -441,6 +453,7 @@ def getIntOfNoteName(name: str) -> int:
     return NOTE_OFFSET + (octave * 12) + note
 
 
+# quick helper method
 def makeFurFile(effectColumns: list[int], ctx: ContextManager):
     writer = ProjectFileWriter(effectColumns, ctx)
     writer.write()
