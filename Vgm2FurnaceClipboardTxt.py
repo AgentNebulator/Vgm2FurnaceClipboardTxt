@@ -8,7 +8,6 @@ from vgmtables import COMMAND_TO_CHIP, vgmOperandCount, CHIP_NAME_ALIASES
 from context import ContextManager
 from furwriter import makeFurFile
 
-
 def parseArguments():
     parser = argparse.ArgumentParser(
         description="Convert a VGM or VGZ file into Furnace pattern-clipboard text.")
@@ -82,6 +81,8 @@ def main():
                     " (x2)" if chip.DUAL else ""
                 }, clock speed {chip.CLOCK_SPEED / 1000000.0}\n"
             )
+            for key, flag in chip.flags.items():
+                context.clipboardOutput.write(flag.legacyFallbackMessage)
 
         context.clipboardOutput.write("------\n")
 

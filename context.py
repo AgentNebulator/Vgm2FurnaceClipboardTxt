@@ -110,7 +110,7 @@ class ContextManager:
                     rawClock &= ~0x40000000  # the "dual" is two halves of one chip
                 rawClocks[chipName] = rawClock
 
-        self.chips = loadChips(rawClocks, self.headers)
+        self.chips = self.loadChips(rawClocks, self.headers)
         self.channelColumn, self.totalChannels = generateChannels(rawClocks)
 
         for chip in self.chips.values():
@@ -264,33 +264,32 @@ class ContextManager:
         self.clipboardOutput.close()
         self.debug.close()
 
+    def loadChips(self, rawClocks: dict[str, int], headers: bytes) -> dict[str, Chip]:
+        chipData = {}
 
-def loadChips(rawClocks: dict[str, int], headers: bytes) -> dict[str, Chip]:
-    chipData = {}
+        untranscribed = []
+        for name, clock in rawClocks.items():
+            # Might use this somewhere idk
+            clockSpeed = clock & 0x3FFFFFFF
+            dualChip = bool(clock & 0x40000000)
 
-    untranscribed = []
-    for name, clock in rawClocks.items():
-        # Might use this somewhere idk
-        clockSpeed = clock & 0x3FFFFFFF
-        dualChip = bool(clock & 0x40000000)
-
-        chipClass = CHIP_CLASSES.get(name)
-        if chipClass is None:
-            untranscribed.append(name)  # detected, but we have no handler
-            continue
-        chip = chipClass(clockSpeed, dualChip)
-        chip.configureFromHeader(headers)
-        chipData[name] = chip
-    if not chipData:
-        raise SystemExit(
-            "None of the chips in this file can be transcribed by this tool: "
-            + ", ".join(sorted(untranscribed))
-        )
-    elif untranscribed:
-        # If some but not all are transcribable
-        print("detected but not transcribed:",
-              ", ".join(sorted(untranscribed)))
-    return chipData
+            chipClass = CHIP_CLASSES.get(name)
+            if chipClass is None:
+                untranscribed.append(name)  # detected, but we have no handler
+                continue
+            chip = chipClass(clockSpeed, dualChip)
+            chip.configureFromHeader(headers, self)
+            chipData[name] = chip
+        if not chipData:
+            raise SystemExit(
+                "None of the chips in this file can be transcribed by this tool: "
+                + ", ".join(sorted(untranscribed))
+            )
+        elif untranscribed:
+            # If some but not all are transcribable
+            print("detected but not transcribed:",
+                  ", ".join(sorted(untranscribed)))
+        return chipData
 
 
 def generateChannels(rawClocks: dict[str, int]) -> tuple[dict[tuple[str, int], int], int]:

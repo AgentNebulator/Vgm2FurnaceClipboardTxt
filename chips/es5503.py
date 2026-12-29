@@ -184,11 +184,11 @@ class ES5503(Chip):
                             f"65536 bytes of sample memory, so some won't fit\n", ctx)
         self.write_sample_files(ctx)
 
-    def configureFromHeader(self, headers: bytes):
+    def configureFromHeader(self, headers: bytes, ctx: ContextManager):
         self.outputs = headers[0xd4] if len(headers) > 0xd4 else 0
         if self.outputs == 0:
             self.outputs = 2  # field wasn't filled in, assuming stereo
         if self.outputs < 2:
-            # TODO this could be done just with fur output right
-            print(f"{self.NAME}: this song is mono. Set the chip to mono in Furnace-B's "
-                  f"Chip Manager to match the original hardware.")
+            self.addFlag("monoOutput", "true",
+                         f"{self.NAME}: this song is mono. Set the chip to mono in Furnace-B's "
+                      f"Chip Manager to match the original hardware.")

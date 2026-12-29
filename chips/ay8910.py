@@ -84,7 +84,7 @@ class AY8910(Chip):
         self.lastNote: list[str | None] = [None] * self.CHANNELS
         self.lastShape: list[int | None] = [None] * self.CHANNELS
 
-    def configureFromHeader(self, headers: bytes):
+    def configureFromHeader(self, headers: bytes, ctx: ContextManager):
         if len(headers) <= 0x79:
             return  # in pre-1.51 VGM spec the fields we want to look at are absent
         chipType = headers[0x78]

@@ -89,7 +89,7 @@ class SN76489(Chip):
             case _:
                 self.reportUnknownRegister(register, data, ctx)
 
-    def configureFromHeader(self, headers: bytes):
+    def configureFromHeader(self, headers: bytes, ctx: ContextManager):
 
         clock = int.from_bytes(headers[0x0C:0x10], "little")
         feedback = int.from_bytes(headers[0x28:0x2A], "little")  # 0x28: SN76489 feedback (16 bits)
@@ -269,7 +269,7 @@ class T6W28(SN76489):
 
         return 0xF - (outVol - volL), 0xF - (outVol - volR) # panning should always have one side be 0xF
 
-    def configureFromHeader(self, _headers: bytes):
+    def configureFromHeader(self, _headers: bytes, _ctx: ContextManager):
         # No different variants to configure
         pass
 
