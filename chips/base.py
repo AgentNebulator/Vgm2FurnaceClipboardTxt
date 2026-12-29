@@ -81,19 +81,12 @@ class Chip:
         self.CLOCK_SPEED: int = clock_speed
         self.DUAL: bool = dual_chip  # if it's a dual chip
         self.BASE_CHANNELS: int = base_channels  # channels of a single chip
-        self.CHANNELS: int = self.BASE_CHANNELS * self.CHIP_COUNT
-        # chips with variants can override in configureFromHeader()
-        self.variantName = self.NAME
+        self.CHANNELS: int = self.BASE_CHANNELS * self.CHIP_COUNT   # total channels
+        self.variantName = self.NAME    # chips with variants can override in configureFromHeader()
 
-        # helper variables for writing panning to furnace without dupes
-        # not used for chips without panning obviously
-        self.overallVolume = [-1] * self.CHANNELS
-        self.effectPanL = [-1] * self.CHANNELS
-        self.effectPanR = [-1] * self.CHANNELS
+        self.lastVolume: list[int | None] = [None] * self.CHANNELS  # last-written volume, for de-dupeing
 
-        self.lastVolume: list[int | None] = [None] * self.CHANNELS
-
-        self.reported: list[set[str]] = [set() for _ in range(self.CHANNELS)]
+        self.reported: list[set[str]] = [set() for _ in range(self.CHANNELS)]   # whether a warning has been reported
 
         # instrument file tracking
         self.WRITTEN_INSTRUMENTS: list[bool] = [
@@ -240,7 +233,7 @@ class Chip:
 
     def finishUp(self, ctx: ContextManager):
         """Call after whole VGM is parsed, for anything that needs wrapping up,
-        such as writing instrument or wavetable files."""
+        such as writing instrument, wavetable, or sample files."""
         pass
 
     def write_wavetable_files(self, wavetables: list[Wavetable], ctx: ContextManager):
@@ -350,7 +343,7 @@ class Chip:
 
     def separateFurnaceChipWarning(self, variant: str | None = None,
                                    generalName: str | None = None):
-        # This can be removed when we implement the fur writer
+        # TODO: remove this we have the fur writer
         if variant is None:
             variant = self.variantName
         if generalName is None:

@@ -307,5 +307,5 @@ def hzToNoteName(hz) -> tuple[str, int]:
     return BLANK_NOTE, 0x80  # blank initialized state
 
 
-def patternHeader(patternIndex: int):
+def patternHeader(patternIndex: int) -> str:
     return f"[Pattern{(hex(0x100 + patternIndex)[-2:]).upper()}]"

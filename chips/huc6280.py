@@ -188,7 +188,6 @@ class HuC6280(Chip):
         right = channel.balance & 0x0F
         volume = channel.control & 0x1F
 
-        # TODO doublecheck all this
         if left == right:
             # symmetric balance
             volume = max(0, min(0x1F, volume + SCALE_TAB[left] - 0x1F))

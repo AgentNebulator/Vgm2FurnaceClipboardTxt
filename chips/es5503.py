@@ -189,5 +189,6 @@ class ES5503(Chip):
         if self.outputs == 0:
             self.outputs = 2  # field wasn't filled in, assuming stereo
         if self.outputs < 2:
+            # TODO this could be done just with fur output right
             print(f"{self.NAME}: this song is mono. Set the chip to mono in Furnace-B's "
                   f"Chip Manager to match the original hardware.")
