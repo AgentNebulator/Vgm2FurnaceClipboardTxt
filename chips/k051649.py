@@ -42,8 +42,6 @@ class K051649(Chip):
     VOLUME_ZERO_IS_NOTE_OFF = False  # key off is a separate thing
     WAVETABLE_OUTPUT = True
 
-    CHIP_PERSISTENT_EFFECTS = {"10"}
-
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip, 5)
 

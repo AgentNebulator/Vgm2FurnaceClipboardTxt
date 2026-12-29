@@ -86,6 +86,9 @@ class Mikey(Chip):
 
     CHIP_FURNACE_DEFAULT_EFFECTS = {"08FF"}
 
+    # This is so hacky lol...
+    CHIP_NON_PERSISTENT_EFFECTS = {f"3{nybble:X}" for nybble in range(16)}
+
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip, 4)
 

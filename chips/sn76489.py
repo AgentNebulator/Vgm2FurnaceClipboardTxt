@@ -18,7 +18,6 @@ class SN76489(Chip):
     NAME = "PSG"  # SN76489, used for Game Gear, Master System, etc.
     FURNACE_CHIP_ID = 0x03
 
-    CHIP_PERSISTENT_EFFECTS = {"20"}  # panning and noise mode
     CHIP_FURNACE_DEFAULT_EFFECTS = {"08FF", "2011"}
 
     def __init__(self, clockSpeed: int, dualChip: bool):

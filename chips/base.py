@@ -26,11 +26,18 @@ def bit(data: int, bitIndex: int) -> int:
 # BASE_FURNACE_DEFAULT_EFFECTS: Furnace's initial state is equal to these, so we don't need to write them on row 1
 BASE_FURNACE_DEFAULT_EFFECTS: set[str] = {"E580"}
 
-# BASE_PERSISTENT_EFFECTS: Effects that are persistent and don't need to be written twice in a row.
-# TODO: look into that. It's possible that this is just ALL effects but I didn't want to miss something.
-#  If someone can confirm this, this could be removed / replaced with a set of NON-persistent effects if there are any.
-BASE_PERSISTENT_EFFECTS: set[str] = {"08", "E5"}  # Effects for de-dupeing
-
+# BASE_NON_PERSISTENT_EFFECTS: The vast majority of effects are continuous (see Furnace effects.md) but there
+# are a couple that aren't. We don't emit many of these anyway currently, but it's worth setting up.
+BASE_NON_PERSISTENT_EFFECTS: set[str] = {
+    "F1", "F2", "F8", "F9",  # single-tick pitch up/down, volume up/down
+    "DC",                    # delayed mute
+    "E6", "E8", "E9",        # quick legato (compat / up / down)
+    "EC", "ED",              # note cut, note delay
+    "0B", "0D",              # jump to order, pattern break
+    "0C",                    # retrigger
+    "09",                    # set sample offset (re-applied per note)
+    "03",                    # portamento: technically continuous... but self-cancels on arrival
+}
 
 class Chip:
     """Common interface for all the chip handlers."""
@@ -53,7 +60,7 @@ class Chip:
     # chip-specific, redefine these in chip subclasses as needed
     CHIP_FURNACE_DEFAULT_EFFECTS: set[str] = set()
     # chip-specific, redefine these in chip subclasses as needed
-    CHIP_PERSISTENT_EFFECTS: set[str] = set()
+    CHIP_NON_PERSISTENT_EFFECTS: set[str] = set()
 
     # I THINK this is safe? If you get bad detuning turn this off
     SHOULD_APPLY_DETUNE = True
@@ -63,8 +70,8 @@ class Chip:
         return BASE_FURNACE_DEFAULT_EFFECTS | self.CHIP_FURNACE_DEFAULT_EFFECTS
 
     @property
-    def PERSISTENT_EFFECTS(self) -> set[str]:
-        return BASE_PERSISTENT_EFFECTS | self.CHIP_PERSISTENT_EFFECTS
+    def NON_PERSISTENT_EFFECTS(self) -> set[str]:
+        return BASE_NON_PERSISTENT_EFFECTS | self.CHIP_NON_PERSISTENT_EFFECTS
 
     @property
     def CHIP_COUNT(self) -> int:

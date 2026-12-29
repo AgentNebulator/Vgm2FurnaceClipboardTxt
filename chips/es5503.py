@@ -52,8 +52,6 @@ class ES5503(Chip):
     FURNACE_CHIP_ID = 0xD2
     SAMPLE_OUTPUT = True
 
-    CHIP_PERSISTENT_EFFECTS = {"11", "12"}
-
     SHOULD_APPLY_DETUNE = False # might be scuffed
 
     def __init__(self, clockSpeed: int, dualChip: bool):

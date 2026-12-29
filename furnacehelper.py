@@ -31,7 +31,6 @@ BLANK_INSTRUMENT = ".."
 BLANK_VOLUME = ".."
 BLANK_EFFECT = "...."
 
-
 class Cell(StrEnum):
     """Which field to write"""
     NOTE = auto()
@@ -108,12 +107,10 @@ class FurnaceEffect(FurnaceCell):
         self.isInstrumentParam: bool = isInstrumentParam
 
     def type(self) -> str:
-        # Note: This and value() don't work properly for wideParameter effects like 3XXX. Perhaps
-        #  this class could be refactored to take wideParameter and type and value as constructor
-        #  args? I don't think there's any bugs as is but it isn't really logical.
-        #
-        # Fair but note that internally in a .fur the type of 3XXX is stored as 3X XX,
-        # same as any other effect, so need to account for that in getInts. -agent
+        # This might seem inconsistent with wideParameter effects like 3XXX, but internally in a fur
+        # the type of 3XXX is actually stored as 3X XX, same as any other effect. The only real
+        # potential issue with this would be de-dupeing (ex: 3123 and 3321 get set on the same row
+        # but not de-duped), and that is purely aesthetic.
 
         return self.string[0:2]
 

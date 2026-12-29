@@ -175,7 +175,7 @@ class ContextManager:
         if cell is Cell.EFFECT:
             assert isinstance(value, FurnaceEffect)
             chipName, _ = channel
-            if value.type() in self.chips[chipName].PERSISTENT_EFFECTS:
+            if value.type() not in self.chips[chipName].NON_PERSISTENT_EFFECTS:
                 key = (index, value.type())
                 if self.lastEffect.get(key) == value.string:
                     self.debug.write(f"Skipping redundant {

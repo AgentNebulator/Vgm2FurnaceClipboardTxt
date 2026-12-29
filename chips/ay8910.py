@@ -69,7 +69,6 @@ class AY8910(Chip):
     NAME = "AY8910" # aka AY-3-8910, AY-3-8912, etc.
     FURNACE_CHIP_ID = 0x80
 
-    CHIP_PERSISTENT_EFFECTS = {"12", "20", "21", "22", "23", "24"}
     CHIP_FURNACE_DEFAULT_EFFECTS = {"1200", "2000", "2100", "2200", "2300", "2400"}
 
     def __init__(self, clockSpeed: int, dualChip: bool):

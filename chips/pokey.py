@@ -30,7 +30,6 @@ class Pokey(Chip):
     NAME = "Pokey"
     FURNACE_CHIP_ID = 0x94
 
-    CHIP_PERSISTENT_EFFECTS = {"10", "11"}  # waveform, AUDCTL
     CHIP_FURNACE_DEFAULT_EFFECTS = {
         "1005",  # square
         "1100",  # no high clock, no joining, 64 kHz

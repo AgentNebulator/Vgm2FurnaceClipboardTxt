@@ -46,10 +46,6 @@ class WSwan(Chip):
     # turning this off temporarily because it fixes issues
     VOLUME_ZERO_IS_NOTE_OFF = False
 
-    CHIP_PERSISTENT_EFFECTS = {
-        "10", "11", "12", "13", "20"  # all supported effects
-    }
-
     CHIP_FURNACE_DEFAULT_EFFECTS = {
         "1000",  # wave select
         "1100",  # noise disabled
@@ -401,6 +397,5 @@ class WSwan(Chip):
 
     def finishUp(self, ctx: ContextManager):
         self.output_wavetables(ctx)
-        # if we never got the end of voice mode
-        self.flushPcm(ctx)
+        self.flushPcm(ctx)  # if we never got the end of voice mode
         self.write_sample_files(ctx)

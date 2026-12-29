@@ -87,7 +87,6 @@ class GBDMG(Chip):
     FURNACE_CHIP_ID = 0x04
     WAVETABLE_OUTPUT = True
 
-    CHIP_PERSISTENT_EFFECTS = {"10", "11", "12", "13", "14"}
     CHIP_FURNACE_DEFAULT_EFFECTS = {f"08{GB_MAX_PANNING:X}{GB_MAX_PANNING:X}",
                                     "1100", "1200", "1300", "1400"}
 
