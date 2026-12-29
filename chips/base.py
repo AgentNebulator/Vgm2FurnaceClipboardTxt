@@ -350,17 +350,24 @@ class Chip:
         """Called for every VGM data block. Chips that use data blocks can override this."""
         pass
 
-    def separateFurnaceChipWarning(self, variant: str | None = None,
+    def separateFurnaceChipWarning(self, ctx: ContextManager, variant: str | None = None,
                                    generalName: str | None = None):
-        # TODO: remove this we have the fur writer
         if variant is None:
             variant = self.variantName
         if generalName is None:
             generalName = self.NAME
-        print(f"Warning: {variant} is a separate chip from {
-              generalName} in Furnace!")
+        if ctx.legacy:
+            print(f"Warning: {variant} is a separate chip from {
+                  generalName} in Furnace!")
 
     def addFlag(self, key: str, value: str, legacyFallbackMessage: str=""):
         if legacyFallbackMessage == "":
             legacyFallbackMessage = f"Set {key} to {value} in the Chip Manager."
         self.flags[key] = Flag(value, legacyFallbackMessage)
+
+    def setChipType(self, chipType: int, name: str=""):
+        if name == "":
+            name = f"option #{chipType}"
+        else:
+            self.variantName = name
+        self.addFlag("chipType", str(chipType), f"Set chip type to {name} (option #{chipType}) in the Chip Manager if the option exists (if not it's probably not audibly different anyway).")

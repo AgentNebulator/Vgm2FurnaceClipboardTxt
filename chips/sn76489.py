@@ -35,7 +35,6 @@ class SN76489(Chip):
         self.toneDivider        = 64
         self.noiseDivider       = 60
         self.m_stereo           = False
-        self.furnaceChipType    = 1     # matches the "SN76489" default variantName
 
         # helpers
         self.lastNote: list[str | None] = [None] * self.CHANNELS
@@ -122,32 +121,32 @@ class SN76489(Chip):
         match width:
             case 0x0F:  # 15-bit LFSR, feedback mask 0x4000
                 if bit(flags, 3):
-                    self.variantName, self.furnaceChipType = "SN94624", 8
+                    self.setChipType(8, "SN94624")
                 else:
-                    self.variantName, self.furnaceChipType = "SN76489", 1
+                    self.setChipType(1, "SN76489")
 
             case 0x10:  # 16-bit LFSR, feedback mask 0x8000
                 if feedback == 0x0009:
                     if self.m_stereo:
-                        self.variantName, self.furnaceChipType = "Game Gear", 3
+                        self.setChipType(3, "Game Gear")
                     else:
-                        self.variantName, self.furnaceChipType = "Sega VDP", 0
+                        self.setChipType(0, "Sega VDP")
                 elif feedback == 0x0022:
                     # "if Tandy noise mode enabled" -> bit 1 splits the two
                     if self.m_ncr_style_psg and not bit(flags, 1):
-                        self.variantName, self.furnaceChipType = "PSSJ-3", 7
+                        self.setChipType(7, "PSSJ-3")
                     else:
-                        self.variantName, self.furnaceChipType = "NCR8496", 6
+                        self.setChipType(6, "NCR8496")
                 else:
                     print(f"{self.NAME}: unrecognised 16-bit feedback pattern "
                           f"{feedback:#06x}; assuming {self.variantName}.")
 
             case 0x11:  # 17-bit LFSR, feedback mask 0x10000
                 if bit(flags, 3):
-                    self.variantName, self.furnaceChipType = "SN76494", 9
+                    self.setChipType(9, "SN76494")
                 else:
                     # SN76496 is "identical in operation to the SN76489A"
-                    self.variantName, self.furnaceChipType = "SN76489A", 4
+                    self.setChipType(4, "SN76489A")
 
             case _:
                 print(f"{self.NAME}: unrecognised shift register width {width}; "

@@ -114,7 +114,7 @@ class ContextManager:
         self.channelColumn, self.totalChannels = generateChannels(rawClocks)
 
         for chip in self.chips.values():
-            if chip.DUAL:
+            if chip.DUAL and self.legacy:
                 print(
                     f"Note: {chip.variantName} is a dual-chip! "
                     f"Make sure to account for this in Furnace "
