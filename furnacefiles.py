@@ -133,7 +133,6 @@ class Instrument:
         if file:
             data += self.MAGIC
         else:
-            # TODO: does this change on Furnace-B? it shouldn't but idk
             data += self.SONG_MAGIC
             data += len(featuralData).to_bytes(4, "little")
 
