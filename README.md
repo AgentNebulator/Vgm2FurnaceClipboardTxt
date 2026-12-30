@@ -31,7 +31,7 @@ and/or fixing accuracy issues by ear.
 Unavoidable workarounds:
 
 - ES5503 (Apple IIgs) requires LTVA1's Furnace-B fork. You can find that here: https://github.com/LTVA1/furnace/releases/tag/nightly-build
-- Game Boy legacy clipboard output has inaccurate noise due to clipboard not supporting raw frequency notes.
+- Game Boy legacy clipboard output has VERY inaccurate noise due to clipboard not supporting raw frequency notes.
 - Conversely, raw frequency isn't supported yet in Furnace arpeggio macros, so you may be stuck editing Game Boy on Speed 1  if your track has lots of quick changes in raw frequency values that can't be converted to instruments.
 
 -------------------------------
