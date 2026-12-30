@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from context import ContextManager
 
 # This clutters up the debug like crazy, disabling it
-SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG = False
+SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG = True
 
 
 def signed8(data: int) -> int:

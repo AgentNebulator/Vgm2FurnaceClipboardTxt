@@ -10,26 +10,30 @@ if TYPE_CHECKING:
 
 VSU_FURNACE_CLOCK = 5_000_000   # see Furnace source code vb.cpp:638, it's hardcoded
 
+
 def freqToNote(F) -> tuple[str, int]:
     period = 2048 - F
     base = VSU_FURNACE_CLOCK / (16 * period)
     return hzToNoteName(base)
 
+
 class VSU(Chip):
-    NAME = "VSU" # aka Virtual Boy Sound Unit. This is the name in the source code of the apps we use
+    NAME = "VSU"  # aka Virtual Boy Sound Unit. This is the name in the source code of the apps we use
     FURNACE_CHIP_ID = 0x9C
 
     WAVETABLE_OUTPUT = True
 
-    CHIP_PERSISTENT_EFFECTS = {"10", "11", "12", "13", "15", "EA"}  # waveform, noise length, mod waveform
-    CHIP_FURNACE_DEFAULT_EFFECTS = {"08FF", "1100", "1200"}  # center panning full volume, noise mode off
+    # waveform, noise length, mod waveform
+    CHIP_PERSISTENT_EFFECTS = {"10", "11", "12", "13", "15", "EA"}
+    # center panning full volume, noise mode off
+    CHIP_FURNACE_DEFAULT_EFFECTS = {"08FF", "1100", "1200"}
 
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip, 6)
 
         self.frequency: list[int] = [0] * self.CHANNELS
         self.intervalControl: list[int] = [0] * self.CHANNELS
-        self.leftLevel: list[int] = [0]* self.CHANNELS
+        self.leftLevel: list[int] = [0] * self.CHANNELS
         self.rightLevel: list[int] = [0] * self.CHANNELS
         self.envelope: list[int] = [0] * self.CHANNELS
         self.envelopeControl: list[int] = [0] * self.CHANNELS
@@ -49,13 +53,14 @@ class VSU(Chip):
 
         self.modWavePending = False
 
+        self.noteOffPending = [False] * self.CHANNELS
+
         if self.CLOCK_SPEED != VSU_FURNACE_CLOCK:
             print(
                 f"Warning: VSU clock is {self.CLOCK_SPEED}, but Furnace uses "
                 f"{VSU_FURNACE_CLOCK} by default; set a custom clock in the Chip Manager "
                 f"or the pitch will be inaccurate.\n")
             # I have no idea if this can actually happen but putting a warning just in case
-
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         register = (operands[0] << 8) | operands[1]
@@ -66,8 +71,11 @@ class VSU(Chip):
         self.debugPrintCommand(register, data, dual, ctx)
         self.dualSanityCheck(register, dual)
 
-        A: int = (register & 0x7FFF) * 4 # VSU_WRITE format
+        A: int = (register & 0x7FFF) * 4  # VSU_WRITE format
         V = data
+
+        ctx.debug.write(f"A: {hex(A)}, \n")
+        ctx.debug.write(f"reg: {hex(((A >> 2) & 0xF))} \n")
 
         if A > 0x7FF:
             ctx.debug.write(
@@ -89,7 +97,7 @@ class VSU(Chip):
                 if A == 0x580 and (V & 1):
                     for i in range(self.CHANNELS):
                         if bit(self.intervalControl[i], 7):
-                            self.writeNoteOff(i, ctx)
+                            self.noteOffPending[i] = True
                             self.lastNote[i] = None
                         self.intervalControl[i] &= ~0x80
             else:
@@ -97,63 +105,76 @@ class VSU(Chip):
                     case 0x0:
                         oldControl = self.intervalControl[ch]
                         newControl = V & ~0x40
+                        ctx.debug.write(
+                            f"controls: {oldControl} {newControl}\n")
                         if not bit(oldControl, 7) and bit(newControl, 7):
                             self.lastNote[ch] = None
                             self.pendingNote[ch] = True
                             self.keyedOnThisRow[ch] = True
                         elif bit(oldControl, 7) and not bit(newControl, 7):
                             if not self.pendingNote[ch]:
-                                self.writeNoteOff(ch, ctx)
+                                self.noteOffPending[ch] = True
                             self.lastNote[ch] = None
                         self.intervalControl[ch] = newControl
 
-                    case 0x1: # panning
+                    case 0x1:  # panning
+                        ctx.debug.write("panning\n")
                         self.leftLevel[ch] = (V >> 4) & 0xF
                         self.rightLevel[ch] = (V >> 0) & 0xF
                         self.writeEffect(ch, 0x08, V, ctx)
 
-                    case 0x2: # frequency low nibble
+                    case 0x2:  # frequency low nibble
                         self.frequency[ch] &= 0xFF00
                         self.frequency[ch] |= V << 0
                         self.pendingNote[ch] = True
 
-                    case 0x3: # frequency high nibble
+                    case 0x3:  # frequency high nibble
                         self.frequency[ch] &= 0x00FF
                         self.frequency[ch] |= (V & 0x7) << 8
                         self.pendingNote[ch] = True
 
-                    case 0x4: # envelope control low nibble
+                    case 0x4:  # envelope control low nibble
                         self.envelopeControl[ch] &= 0xFF00   # clear lower half
                         self.envelopeControl[ch] |= V << 0
                         self.envelope[ch] = (V >> 4) & 0xF
                         self.updateVolume(ch, ctx)
                         self.updateEnvelope(ch, ctx)
 
-                    case 0x5: # envelope control high nibble
+                    case 0x5:  # envelope control high nibble
                         self.envelopeControl[ch] &= 0x00FF
                         if ch == 4 or ch == 5:
                             self.envelopeControl[ch] |= (V & 0x73) << 8
                             if ch == 5:
-                                self.writeEffect(ch, 0x11, (self.envelopeControl[ch] >> 12) & 7, ctx)
+                                self.writeEffect(
+                                    ch, 0x11, (self.envelopeControl[ch] >> 12) & 7, ctx)
                         else:
                             self.envelopeControl[ch] |= (V & 0x03) << 8
 
                         self.updateEnvelope(ch, ctx)
 
-                    case 0x6: # wave select
+                    case 0x6:  # wave select
                         self.ramAddress[ch] = V & 0xF
                         self.writeEffect(ch, 0x10, self.ramAddress[ch], ctx)
 
-                    case 0x7: # sweep
+                    case 0x7:  # sweep
                         if ch == 4:
                             self.sweepControl = V
                             self.updateSweepMod(ctx)
                     case _:
-                        ctx.debug.write(f"VSU write to unmapped address {A:04X}\n")
+                        ctx.debug.write(
+                            f"VSU write to unmapped address {A:04X}\n")
+
+        ctx.debug.write(str(self.pendingNote)+"\n")
 
     def flushRow(self, ctx: ContextManager):
+        ctx.debug.write("Flushing row\n")
+        ctx.debug.write(str(self.pendingNote)+"\n")
+        ctx.debug.write("freqs"+str(self.frequency)+"\n")
         for ch in range(self.CHANNELS):
-            if self.pendingNote[ch]:
+            if self.noteOffPending[ch]:
+                self.writeNoteOff(ch, ctx)
+                self.noteOffPending[ch] = False
+            elif self.pendingNote[ch]:
                 noteName, detune = freqToNote(self.frequency[ch])
                 # decide the note before touching legato, so EAxx isn't spent
                 # on a note that get de-duped away
@@ -162,7 +183,7 @@ class VSU(Chip):
                     wantLegato = not self.keyedOnThisRow[ch]
                     if wantLegato != self.legatoOn[ch]:
                         self.legatoOn[ch] = wantLegato
-                        #self.writeEffect(ch, 0xEA, int(wantLegato), ctx) this breaks stuff i think i did it wrong
+                        # self.writeEffect(ch, 0xEA, int(wantLegato), ctx) this breaks stuff i think i did it wrong
                     self.lastNote[ch] = noteName
                     self.writeNote(ch, noteName, ctx)
             self.pendingNote[ch] = False
@@ -171,13 +192,15 @@ class VSU(Chip):
         # Print the modwave out
         if self.modWavePending:
             self.modWavePending = False
-            self.writeEffect(4, 0x15, 5, ctx)   # index 5, after the five wave tables
+            # index 5, after the five wave tables
+            self.writeEffect(4, 0x15, 5, ctx)
 
     def updateSweepMod(self, ctx: ContextManager):
         envHigh = self.envelopeControl[4] >> 8
         if envHigh & 0x10:                      # mod
             x = 1 | (2 if envHigh & 0x20 else 0)
-            self.writeEffect(4, 0x14, (x << 4) | ((self.sweepControl >> 4) & 0xF), ctx)
+            self.writeEffect(4, 0x14, (x << 4) | (
+                (self.sweepControl >> 4) & 0xF), ctx)
         else:                                   # sweep
             self.writeEffect(4, 0x13, self.sweepControl, ctx)
 
@@ -185,7 +208,8 @@ class VSU(Chip):
         self.writeVolume(ch, self.envelope[ch], ctx)
 
     def updateEnvelope(self, ch: int, ctx):
-        setupEnvByte = (((self.envelopeControl[ch] >> 8) & 3) << 4) | (self.envelopeControl[ch] & 0xF)
+        setupEnvByte = (((self.envelopeControl[ch] >> 8) & 3) << 4) | (
+            self.envelopeControl[ch] & 0xF)
         self.writeEffect(ch, 0x12, setupEnvByte, ctx)
 
     def finishUp(self, ctx: ContextManager):
