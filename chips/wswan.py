@@ -38,6 +38,7 @@ PCM_REFERENCE_NOTE = "C-4"  # Verified against Furnace VGM export
 # one chip's wave RAM.
 WaveBank = dict[int, list[list[int]]]
 
+
 class WSwan(Chip):
     NAME = "WSwan"
     FURNACE_CHIP_ID = 0x96
@@ -69,7 +70,8 @@ class WSwan(Chip):
         self.ch4_noise = False
 
         self.wavetable_offset: list[int] = [-1] * self.CHIP_COUNT   # per-chip
-        self.wavetable_memory: list[WaveBank] = [{} for _ in range(self.CHIP_COUNT)]  # entries created when needed
+        self.wavetable_memory: list[WaveBank] = [{} for _ in range(
+            self.CHIP_COUNT)]  # entries created when needed
 
         self.sweep_amt: int = 0
         self.sweep_ticks: int = 0
@@ -86,7 +88,7 @@ class WSwan(Chip):
         self.pcmNoteRow = 0
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
-        if cmd == 0xBC: # write to registers
+        if cmd == 0xBC:  # write to registers
             register = operands[0]
             value = operands[1]
 
@@ -98,6 +100,9 @@ class WSwan(Chip):
             # this offset is on the wiki and maybe removed in VGM logging?
             # since it is otherwise used for dual chip
             register += 0x80
+
+            self.debugPrintCommand(register, value, dual, ctx)
+            self.dualSanityCheck(register, dual)
 
             match register:
                 case _ if 0x80 <= register <= 0x87:
