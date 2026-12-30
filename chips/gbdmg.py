@@ -2,6 +2,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from chips.base import Chip, bit, Wavetable
 from furnacehelper import hzToNoteName
+from furnacefiles import Instrument
 from enum import IntEnum
 
 if TYPE_CHECKING:
@@ -13,6 +14,21 @@ if TYPE_CHECKING:
 # furnace gb instrument editor https://github.com/tildearrow/furnace/blob/master/doc/4-instrument/game-boy.md
 # Pan Docs register explanations https://gbdev.io/pandocs/Audio_Registers.html
 # libvgm core: https://github.com/ValleyBell/libvgm/blob/master/emu/cores/gb_mame.c
+
+class GBInstrument(Instrument):
+
+    TYPE = 2  # Game Boy
+
+    # Just sets software envelope on
+
+    def features(self, ctx: ContextManager) -> list[tuple[bytes, bytearray]]:
+        # SOURCE: Furnace src/engine/instrument.cpp:1285 writeFeatureGB
+        payload = bytearray()
+        payload += bytes([(0 << 5) | (0 << 4) | 15])  # envLen=0, envDir=down, envVol=15
+        payload += bytes([255])                        # soundLen (255 = unused)
+        payload += bytes([8 | 1])                      # soundLenInfinite | softEnv
+        payload += bytes([0])                          # hwSeqLen
+        return [(b"GB", payload)]
 
 class gbReg(IntEnum):
     NR10 = 0x00,
@@ -57,8 +73,8 @@ class gbReg(IntEnum):
     AUD3WE = 0x2E,
     AUD3WF = 0x2F
 
-# from Furnace source code
-NOISE_NOTE = {
+# from Furnace source code... this is crazy lossy though so we should only use it for clipboard legacy format
+NOISE_NOTE_LEGACY = {
     0x00: "G#5", 0x01: "G-5", 0x02: "F#5", 0x03: "F-5", 0x04: "E-5", 0x05: "D#5", 0x06: "D-5", 0x07: "C#5",
     0x10: "G-5", 0x11: "F#5", 0x12: "E-5", 0x13: "D-5", 0x14: "C-5", 0x15: "B-4", 0x16: "A#4", 0x17: "A-4",
     0x20: "F#5", 0x21: "E-5", 0x22: "C-5", 0x23: "A#4", 0x24: "G#4", 0x25: "G-4", 0x26: "F#4", 0x27: "F-4",
@@ -100,7 +116,7 @@ class GBDMG(Chip):
 
         # helper variables
         self.pendingNote = [False] * self.CHANNELS
-        self.lastNote: list[str | None] = [None] * self.CHANNELS
+        self.lastNote: list[str | int | None] = [None] * self.CHANNELS # int is there for raw freq noise
 
         self.waves: list[bytes] = []  # distinct wave RAM contents, in order (intentionally not per-chip)
         self.waveDirty = [False] * self.CHIP_COUNT  # wave RAM written since the last settle
@@ -121,6 +137,10 @@ class GBDMG(Chip):
 
     def AUD4POLY(self, whichChip: int) -> int:
         return self.snd_regs[whichChip][gbReg.NR43]
+
+    def noiseRaw(self, whichChip) -> int:
+        # strip bit 3 which is LFSR width
+        return self.AUD4POLY(whichChip) & 0xF7
 
     def channelPanning(self, channel) -> tuple[int | None, int | None]:
         whichChip, localChannel = divmod(channel, self.BASE_CHANNELS)
@@ -182,7 +202,7 @@ class GBDMG(Chip):
 
     def noiseNote(self, whichChip) -> str:
         # remove bit 3 which is LFSR width
-        return NOISE_NOTE[self.AUD4POLY(whichChip) & 0xF7]
+        return NOISE_NOTE_LEGACY[self.noiseRaw(whichChip)]
 
     def settleWave(self, whichChip: int):
         """Drivers clear the DAC, rewrite wave RAM with commands, then
@@ -241,15 +261,26 @@ class GBDMG(Chip):
             if localCh < 3: # tones (pulses and wave)
                 period = self.period(ch)
                 hz = self.hz(period)
-                noteName, detune = hzToNoteName(hz)
+                noteValue, detune = hzToNoteName(hz)
             else:
-                noteName, detune = self.noiseNote(whichChip), None # noise has no detune
+                detune = None # noise has no detune
+                if ctx.legacy: # legacy noise mode
+                    noteValue = self.noiseNote(whichChip) # noise has no detune
+                else:
+                    noteValue = self.noiseRaw(whichChip)
 
             if self.dacOn(ch) and self.volume(ch):  # Don't do anything unless we can actually play
                 self.applyDetune(ch, detune, ctx)   # Always apply detune
-                if self.pendingNote[ch] or noteName != self.lastNote[ch]:
-                    self.lastNote[ch] = noteName
-                    self.writeNote(ch, noteName, ctx)
+                if self.pendingNote[ch] or noteValue != self.lastNote[ch]:
+                    inst = self.currentInstrument(ch, GBInstrument(), ctx)
+                    self.lastNote[ch] = noteValue
+                    if localCh == 3 and not ctx.legacy:
+                        # noise needs to be raw frequency cuz of lossy furnace weirdness
+                        assert isinstance(noteValue, int)
+                        self.writeRawNote(ch, noteValue, ctx, inst)
+                    else:
+                        assert isinstance(noteValue, str)
+                        self.writeNote(ch, noteValue, ctx, inst)
             self.pendingNote[ch] = False    # Note trigger has been done
 
             # Volume

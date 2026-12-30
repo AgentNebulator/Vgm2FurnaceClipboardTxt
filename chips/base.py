@@ -1,7 +1,7 @@
 from __future__ import annotations
 import os
 from furnacehelper import (hzToNoteName, Cell, formatEffect,
-                           FurnaceCell, FurnaceNote, FurnaceInstrument, FurnaceVolume, FurnaceEffect)
+                           FurnaceCell, FurnaceNote, FurnaceInstrument, FurnaceVolume, FurnaceEffect, FurnaceRawNote)
 from furnacefiles import Sample, Instrument, Wavetable
 from typing import TYPE_CHECKING, Sequence
 from collections.abc import Hashable
@@ -129,8 +129,14 @@ class Chip:
         self.write(channel, Cell.NOTE, noteClass, ctx, line)
         if instrument >= 0:
             # Could possibly put the instrument part into a different function, not sure if needed.
-            instrumentClass = FurnaceInstrument(f"{instrument:02X}")
-            self.write(channel, Cell.INSTRUMENT, instrumentClass, ctx, line)
+            self.write(channel, Cell.INSTRUMENT, FurnaceInstrument(f"{instrument:02X}"), ctx, line)
+
+    def writeRawNote(self, channel: int, rawValue, ctx, instrument=-1, line=None):
+        """For writing raw frequency notes."""
+        self.write(channel, Cell.NOTE, FurnaceRawNote(rawValue), ctx, line)
+        if instrument >= 0:
+            self.write(channel, Cell.INSTRUMENT,
+                       FurnaceInstrument(f"{instrument:02X}"), ctx, line)
 
     def applyDetune(self, channel: int, detune: int | None, ctx: ContextManager):
         if detune is None:
