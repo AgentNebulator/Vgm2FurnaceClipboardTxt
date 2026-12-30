@@ -51,8 +51,6 @@ class VSU(Chip):
 
         self.modWavePending = False
 
-        self.noteOffPending = [False] * self.CHANNELS
-
         if self.CLOCK_SPEED != VSU_FURNACE_CLOCK:
             # TODO couldn't we just do this in the fur writer
             # I have no idea if this can actually happen but putting a warning just in case
@@ -84,6 +82,8 @@ class VSU(Chip):
         # https://github.com/vgmrips/vgmplay-legacy/blob/master/VGMPlay/chips/vsu.c
         # Removed variables that only exist to do stuff that Furnace does for us:
         # counter effects, effFreq, etc
+
+        # INCREDIBLE DOCUMENTATION: http://perfectkiosk.net/stsvb.html#vsu_overview
         if A < 0x280:
             self.waveData[A >> 7][(A >> 2) & 0x1F] = V & 0x3F
         elif A < 0x400:
@@ -94,26 +94,37 @@ class VSU(Chip):
 
             if ch > 5:
                 if A == 0x580 and (V & 1):
+                    ctx.debug.write("all channels off\n")
                     for i in range(self.CHANNELS):
                         if bit(self.intervalControl[i], 7):
-                            self.noteOffPending[i] = True
+                            self.writeNoteOff(i, ctx)
                             self.lastNote[i] = None
                         self.intervalControl[i] &= ~0x80
             else:
+                ctx.debug.write(f"channel {ch}\n")
+
                 match ((A >> 2) & 0xF):
                     case 0x0:
                         oldControl = self.intervalControl[ch]
+                        # unnecessary bit, undefined behavior
                         newControl = V & ~0x40
+
                         ctx.debug.write(
-                            f"controls: {oldControl} {newControl}\n")
+                            f"interval controls: {oldControl} {newControl}\n")
+
+                        # bit 7 (top bit) specifies whether sound output is on
                         if not bit(oldControl, 7) and bit(newControl, 7):  # off to on
                             self.lastNote[ch] = None
                             self.pendingNote[ch] = True
                             self.keyedOnThisRow[ch] = True
                         elif bit(oldControl, 7) and not bit(newControl, 7):  # on to off
                             if not self.pendingNote[ch]:
-                                self.noteOffPending[ch] = True
+                                self.writeNoteOff(ch, ctx)
                             self.lastNote[ch] = None
+
+                        if bit(newControl, 5) and not bit(oldControl, 5):
+                            print("WARNING: Use of auto, currently unsupported.")
+
                         self.intervalControl[ch] = newControl
 
                     case 0x1:  # panning
@@ -123,16 +134,19 @@ class VSU(Chip):
                         self.writeEffect(ch, 0x08, V, ctx)
 
                     case 0x2:  # frequency low nibble
+                        ctx.debug.write("frequency low\n")
                         self.frequency[ch] &= 0xFF00
                         self.frequency[ch] |= V << 0
                         self.pendingNote[ch] = True
 
                     case 0x3:  # frequency high nibble
+                        ctx.debug.write("frequency high\n")
                         self.frequency[ch] &= 0x00FF
                         self.frequency[ch] |= (V & 0x7) << 8
                         self.pendingNote[ch] = True
 
                     case 0x4:  # envelope control low nibble
+                        ctx.debug.write("envelope control low\n")
                         self.envelopeControl[ch] &= 0xFF00   # clear lower half
                         self.envelopeControl[ch] |= V << 0
                         self.envelope[ch] = (V >> 4) & 0xF
@@ -140,6 +154,7 @@ class VSU(Chip):
                         self.updateEnvelope(ch, ctx)
 
                     case 0x5:  # envelope control high nibble
+                        ctx.debug.write("envelope control high\n")
                         self.envelopeControl[ch] &= 0x00FF
                         if ch == 4 or ch == 5:
                             self.envelopeControl[ch] |= (V & 0x73) << 8
@@ -152,10 +167,12 @@ class VSU(Chip):
                         self.updateEnvelope(ch, ctx)
 
                     case 0x6:  # wave select
+                        ctx.debug.write("wave select\n")
                         self.ramAddress[ch] = V & 0xF
                         self.writeEffect(ch, 0x10, self.ramAddress[ch], ctx)
 
                     case 0x7:  # sweep
+                        ctx.debug.write("sweep\n")
                         if ch == 4:  # only the last channel has sweep
                             self.sweepControl = V
                             self.updateSweepMod(ctx)
@@ -170,10 +187,7 @@ class VSU(Chip):
         ctx.debug.write(str(self.pendingNote)+"\n")
         ctx.debug.write("freqs"+str(self.frequency)+"\n")
         for ch in range(self.CHANNELS):
-            if self.noteOffPending[ch]:
-                self.writeNoteOff(ch, ctx)
-                self.noteOffPending[ch] = False
-            elif self.pendingNote[ch]:
+            if self.pendingNote[ch] and bit(self.intervalControl[ch], 7):
                 noteName, detune = freqToNote(self.frequency[ch])
                 # decide the note before touching legato, so EAxx isn't spent
                 # on a note that get de-duped away
