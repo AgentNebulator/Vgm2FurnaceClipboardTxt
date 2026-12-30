@@ -13,11 +13,13 @@ if TYPE_CHECKING:
 # This clutters up the debug like crazy, disabling it
 SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG = False
 
+
 class Flag:
     def __init__(self, value: str, legacyFallbackMessage: str):
         self.value: str = value
         self.legacyFallbackMessage: str = legacyFallbackMessage
         # we print legacyFallbackMessage in legacy mode
+
 
 def signed8(data: int) -> int:
     # reinterpret an unsigned byte as signed, like an (int8_t) cast in C
@@ -44,6 +46,7 @@ BASE_NON_PERSISTENT_EFFECTS: set[str] = {
     "09",                    # set sample offset (re-applied per note)
     "03",                    # portamento: technically continuous... but self-cancels on arrival
 }
+
 
 class Chip:
     """Common interface for all the chip handlers."""
@@ -88,13 +91,17 @@ class Chip:
         self.DUAL: bool = dual_chip  # if it's a dual chip
         self.BASE_CHANNELS: int = base_channels  # channels of a single chip
         self.CHANNELS: int = self.BASE_CHANNELS * self.CHIP_COUNT   # total channels
-        self.variantName = self.NAME    # chips with variants can override in configureFromHeader()
+        # chips with variants can override in configureFromHeader()
+        self.variantName = self.NAME
 
-        self.flags: dict[str, Flag] = {} # flags that need to be written into a .fur (like custom clock)
+        # flags that need to be written into a .fur (like custom clock)
+        self.flags: dict[str, Flag] = {}
         # This assumes that the flags are the same for both halves of the dual chip which is hopefully true
 
-        self.lastVolume: list[int | None] = [None] * self.CHANNELS  # last-written volume, for de-dupeing
-        self.reported: list[set[str]] = [set() for _ in range(self.CHANNELS)]   # whether a warning has been reported
+        # last-written volume, for de-dupeing
+        self.lastVolume: list[int | None] = [None] * self.CHANNELS
+        self.reported: list[set[str]] = [set() for _ in range(
+            self.CHANNELS)]   # whether a warning has been reported
 
         # instrument file tracking
         self.WRITTEN_INSTRUMENTS: list[bool] = [
@@ -219,8 +226,6 @@ class Chip:
                         f"{target} of {channelRange}\n")
         self.writeEffect(target, effectName, effectParameter, ctx)
         return False  # new value placed
-
-
 
     def write_instrument_file(self, inst: int, instrument: Instrument, ctx: ContextManager):
         ctx.debug.write(f"-=- Instrument {inst} -=-\n\n")
@@ -363,12 +368,12 @@ class Chip:
             print(f"Warning: {variant} is a separate chip from "
                   f"{generalName} in Furnace!")
 
-    def addFlag(self, key: str, value: str, legacyFallbackMessage: str=""):
+    def addFlag(self, key: str, value: str, legacyFallbackMessage: str = ""):
         if legacyFallbackMessage == "":
             legacyFallbackMessage = f"Set {key} to {value} in the Chip Manager."
         self.flags[key] = Flag(value, legacyFallbackMessage)
 
-    def setChipType(self, chipType: int, name: str=""):
+    def setChipType(self, chipType: int, name: str = ""):
         if name == "":
             name = f"option #{chipType}"
         else:

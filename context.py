@@ -25,7 +25,7 @@ class ContextManager:
             INPUT_HAS_VGZ_EXTENSION = inputPath.endswith(".vgz")
             INPUT_IS_ZIPPED = probe.read(
                 2) == b"\x1f\x8b"   # gzip magic, RFC 1952
-            if INPUT_IS_ZIPPED and not INPUT_HAS_VGZ_EXTENSION: # yes this actually happened once while testing
+            if INPUT_IS_ZIPPED and not INPUT_HAS_VGZ_EXTENSION:  # yes this actually happened once while testing
                 print("Warning: This is a gzipped VGM file, but it does not have the proper VGM extension! "
                       "This program will account for that, but if your file doesn't get properly parsed by "
                       "other programs, that's probably why. You should rename your file to have the extension "
@@ -189,9 +189,10 @@ class ContextManager:
         oldValue = line.get(index, cell)
 
         if oldValue != value and not isBlank(oldValue):
+            assert oldValue is not None
             self.collisions[cell] += 1
             self.debug.write(f"WARNING: Overwrote {cell}: "
-                             f"{oldValue} with {value.string}!\n")
+                             f"{oldValue.string} with {value.string}!\n")
 
         self.debug.write(line.debugString() + "\n")
 
