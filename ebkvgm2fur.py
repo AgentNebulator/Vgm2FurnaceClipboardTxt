@@ -7,6 +7,8 @@ import argparse
 from vgmtables import COMMAND_TO_CHIP, vgmOperandCount, CHIP_NAME_ALIASES
 from context import ContextManager
 from furwriter import makeFurFile
+from furnacehelper import Cell, FurnaceEffect
+
 
 def parseArguments():
     parser = argparse.ArgumentParser(
@@ -154,6 +156,9 @@ def main():
                 command, operands, context)
 
     context.endRow()  # one last time just in case
+
+    # add stop song effect
+    context.lines[-1].addEffect(0, FurnaceEffect("FF00"))
 
     if context.totalSamples and samplePosition != context.totalSamples:
         warning = f"WARNING Frame count mismatch ({samplePosition} frames counted vs. {
