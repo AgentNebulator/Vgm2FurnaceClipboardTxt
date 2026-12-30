@@ -15,8 +15,7 @@ DIV_ENGINE_VERSION = 260
 PROJECT_FILE_FORMAT_VER = 232
 
 # Define constants
-CLIPBOARD_STRING: str = f"org.tildearrow.furnace - Pattern Data ({
-    DIV_ENGINE_VERSION})"
+CLIPBOARD_STRING: str = f"org.tildearrow.furnace - Pattern Data ({DIV_ENGINE_VERSION})"
 
 CHROMATIC_SCALE = "C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"
 
@@ -171,10 +170,9 @@ class FurnaceChannel:
 
     def debug(self) -> str:
         return (
-            f"note: {self.note.string if self.note is not None else "blank"},"
-            f"inst: {
-                self.instrument.string if self.instrument is not None else "blank"},"
-            f"vol: {self.volume.string if self.volume is not None else "blank"},"
+            f"note: {self.note.string if self.note is not None else 'blank'},"
+            f"inst: {self.instrument.string if self.instrument is not None else 'blank'},"
+            f"vol: {self.volume.string if self.volume is not None else 'blank'},"
             f"effects: {[e.string for e in self.effects]}"
         )
 

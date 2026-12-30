@@ -131,8 +131,8 @@ class Mikey(Chip):
                 case lynxReg.OUTPUT:
                     self.mAudioChannels[idx].output = value
                     self.reportOnce(idx, "dac",
-                                    f"{self.variantName} ch{
-                                        idx}: OUTPUT written directly — "
+                                    f"{self.variantName} ch{idx}: "
+                                    f"OUTPUT written directly — "
                                     f"channel may be playing PCM, derived notes will be wrong\n", ctx)
                 case lynxReg.SHIFT:
                     self.mAudioChannels[idx].shift = value
@@ -190,14 +190,14 @@ class Mikey(Chip):
 
             if channel.backup == 0 and channel.clockSelect == 0:
                 self.reportOnce(ch, "maxrate",
-                                f"{self.variantName} ch{
-                                    ch}: backup 0 at fastest clock — LFSR at max rate, "
+                                f"{self.variantName} ch{ch}: "
+                                f"backup 0 at fastest clock — LFSR at max rate, "
                                 f"probably noise; emitted note is nominal\n", ctx)
 
             if channel.AUD_CNTEN and not channel.AUD_RELOAD:
                 self.reportOnce(ch, "oneshot",
-                                f"{self.variantName} ch{
-                                    ch}: counting without reload — one-shot, "
+                                f"{self.variantName} ch{ch}: "
+                                "counting without reload — one-shot, "
                                 f"emitted as a sustained note\n", ctx)
 
             noteName, detune = self.freqToNote(channel)
