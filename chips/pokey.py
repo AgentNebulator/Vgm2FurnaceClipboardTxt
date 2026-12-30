@@ -43,23 +43,17 @@ class Pokey(Chip):
         # AUDC: distortion, volume-only flag, vol
         self.control: list[int] = [0] * self.CHANNELS
         # clock select and channel-joining flags
-        self.audctl: int = 0
-        self.audctl_dual: int = 0
+        self.audctl: list[int] = [0] * self.CHIP_COUNT # one for each chip
 
         self.lastWave: list[int] = [-1] * self.CHANNELS
-
-
-
-    def audctlFor(self, channel: int) -> int:
-        # AUDCTL is per-chip, pick the one that owns this channel.
-        return self.audctl_dual if channel >= self.BASE_CHANNELS else self.audctl
 
     def clockFor(self, channel) -> tuple[int, int]:
         # Get divider and offset for a channel depending on current AUDCTL
         # source: https://github.com/mamedev/mame/blob/master/src/devices/sound/pokey.cpp
 
         localchannel = channel % self.BASE_CHANNELS
-        localaudctl = self.audctlFor(channel)
+        dual = channel >= self.BASE_CHANNELS
+        localaudctl = self.audctl[dual]
 
         if (localchannel == 0 and localaudctl & CH1_HICLK) or (localchannel == 2 and localaudctl & CH3_HICLK):
             divider = 1
@@ -77,14 +71,16 @@ class Pokey(Chip):
     def isPairedLow(self, channel: int) -> bool:
         # Is this channel the low byte of a joined pair?
         local = channel % self.BASE_CHANNELS
-        audctl = self.audctlFor(channel)
+        dual = channel >= self.BASE_CHANNELS
+        audctl = self.audctl[dual]
         return ((local == 0 and bool(audctl & CH12_JOINED))
                 or (local == 2 and bool(audctl & CH34_JOINED)))
 
     def isPairedHigh(self, channel: int) -> bool:
         # Is this channel just the high byte of a joined pair?
         local = channel % self.BASE_CHANNELS
-        audctl = self.audctlFor(channel)
+        dual = channel >= self.BASE_CHANNELS
+        audctl = self.audctl[dual]
         return ((local == 1 and bool(audctl & CH12_JOINED))
                 or (local == 3 and bool(audctl & CH34_JOINED)))
 
@@ -141,10 +137,7 @@ class Pokey(Chip):
 
         # AUDCTL: clock select, 1.79 MHz channels, 16-bit channel pairs
         elif register == 0x08:
-            if dual:
-                self.audctl_dual = data
-            else:
-                self.audctl = data
+            self.audctl[dual] = data
 
             # Unsure if generalizable to dual chip
             for channel in range(len(self.control)):
