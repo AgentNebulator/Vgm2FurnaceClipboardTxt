@@ -315,7 +315,7 @@ class GBDMG(Chip):
 
 
     def finishUp(self, ctx: ContextManager):
-        print("WARNING: The Game Boy noise is written in raw frequency notes, which you will need a developer Furnace"
+        print("WARNING: The Game Boy noise is written in raw frequency notes, which you will need a developer Furnace "
               "build for. Also you may need to export to VGM then render that in foobar2000 to be accurate."
               "Use your ears!")
         if not self.waves:
