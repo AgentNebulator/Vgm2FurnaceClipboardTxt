@@ -178,10 +178,9 @@ class Mikey(Chip):
             off = self.get_dual_offset(dual)
             if left:
                 atten = self.mAttenuationLeft[ch + off]
-                return atten >> 2
             else:
                 atten = self.mAttenuationRight[ch + off]
-                return atten >> 2
+            return atten >> 2
         return 0x0F
 
     def flushRow(self, ctx: ContextManager):

@@ -154,6 +154,7 @@ class Pokey(Chip):
             # Merged channel just acting as upper byte for the other.
             return
         if (control & 0b1010_0000) != 0b1010_0000:
+            # TODO implement pokey noise bruh
             ctx.debug.write(
                 "Pokey noise not currently supported, note was skipped!\n")
             return                          # noise not pitch

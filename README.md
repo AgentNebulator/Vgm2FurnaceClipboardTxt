@@ -28,8 +28,11 @@ The most notable inaccuracies and bugs are listed on the Issues page on GitHub.
 If you run into any of these, we recommend either using a rendered stem to replace the part in your rip 
 and/or fixing accuracy issues by ear.
 
-ES5503 (Apple IIgs) requires LTVA1's Furnace-B fork.
+Unavoidable workarounds:
+
+- ES5503 (Apple IIgs) requires LTVA1's Furnace-B fork.
 You can find that here: https://github.com/LTVA1/furnace/releases/tag/nightly-build
+- Game Boy legacy clipboard output has inaccurate noise due to clipboard not supporting raw frequency notes.
 
 -------------------------------
 

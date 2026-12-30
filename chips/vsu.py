@@ -38,7 +38,7 @@ class VSU(Chip):
         self.modData: list[int] = [0] * 32
 
         # TODO: properly implement interval control. i lowkey dont understand how it works.
-        #  some other things are buggy in the output sorry i cant tell why
+        #  some other things are buggy in the output sorry i can't tell why
 
         # sloppily pasted in from HuC, unsure if all necessary
         self.pendingNote: list[bool] = [False] * self.CHANNELS
