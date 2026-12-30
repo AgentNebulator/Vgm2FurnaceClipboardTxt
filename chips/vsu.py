@@ -17,6 +17,25 @@ def freqToNote(F) -> tuple[str, int]:
     return hzToNoteName(base)
 
 
+def noteShouldDeactivate(intervalControl: int, lastSamplePos: int, thisSamplePos: int) -> bool:
+    if not bit(intervalControl, 5):  # mode on
+        return False
+    if lastSamplePos == -1:  # active note
+        return False
+
+    # "VGMs run with a rate of 44100 samples per second. All sample values use this unit."
+    # "The [time] value plus 1 represents time in units of ≈ 3.84 ms (= 260.4 Hz)."
+
+    # 1/44100 ~= 0.000022676 seconds per sample
+    # 0.000022676 * 1000 ~= 0.022675737 ms per sample
+    # 3.84 ms / 0.022675737 ms ~= 169.344 samples per time unit
+
+    intervalTime = (intervalControl & 0b0001_1111) + 1
+    intervalSamples = int(intervalTime / 169.344)
+
+    return (thisSamplePos - lastSamplePos) > intervalSamples
+
+
 class VSU(Chip):
     NAME = "VSU"  # aka Virtual Boy Sound Unit. This is the name in the source code of the apps we use
     FURNACE_CHIP_ID = 0x9C
@@ -48,6 +67,8 @@ class VSU(Chip):
         self.lastNote: list[str | None] = [None] * self.CHANNELS
         self.legatoOn: list[bool] = [False] * self.CHANNELS
         self.keyedOnThisRow: list[bool] = [False] * self.CHANNELS
+
+        self.lastNoteSamplePos: list[int] = [-1] * self.CHANNELS
 
         self.modWavePending = False
 
@@ -84,6 +105,7 @@ class VSU(Chip):
         # counter effects, effFreq, etc
 
         # INCREDIBLE DOCUMENTATION: http://perfectkiosk.net/stsvb.html#vsu_overview
+
         if A < 0x280:
             self.waveData[A >> 7][(A >> 2) & 0x1F] = V & 0x3F
         elif A < 0x400:
@@ -99,6 +121,7 @@ class VSU(Chip):
                         if bit(self.intervalControl[i], 7):
                             self.writeNoteOff(i, ctx)
                             self.lastNote[i] = None
+                            self.lastNoteSamplePos[i] = -1
                         self.intervalControl[i] &= ~0x80
             else:
                 ctx.debug.write(f"channel {ch}\n")
@@ -120,10 +143,8 @@ class VSU(Chip):
                         elif bit(oldControl, 7) and not bit(newControl, 7):  # on to off
                             if not self.pendingNote[ch]:
                                 self.writeNoteOff(ch, ctx)
+                                self.lastNoteSamplePos[ch] = -1
                             self.lastNote[ch] = None
-
-                        if bit(newControl, 5) and not bit(oldControl, 5):
-                            print("WARNING: Use of auto, currently unsupported.")
 
                         self.intervalControl[ch] = newControl
 
@@ -186,6 +207,7 @@ class VSU(Chip):
         ctx.debug.write("Flushing row\n")
         ctx.debug.write(str(self.pendingNote)+"\n")
         ctx.debug.write("freqs"+str(self.frequency)+"\n")
+
         for ch in range(self.CHANNELS):
             if self.pendingNote[ch] and bit(self.intervalControl[ch], 7):
                 noteName, detune = freqToNote(self.frequency[ch])
@@ -198,11 +220,21 @@ class VSU(Chip):
                         self.legatoOn[ch] = wantLegato
                         # self.writeEffect(ch, 0xEA, int(wantLegato), ctx) this breaks stuff i think i did it wrong
                     self.lastNote[ch] = noteName
+                    self.lastNoteSamplePos[ch] = ctx.samplePosition
                     self.writeNote(ch, noteName, ctx)
             self.pendingNote[ch] = False
             self.keyedOnThisRow[ch] = False
 
-        # Print the modwave out
+            # interval control auto mode
+            if noteShouldDeactivate(
+                self.intervalControl[ch],
+                self.lastNoteSamplePos[ch],
+                ctx.samplePosition
+            ):
+                self.writeNoteOff(ch, ctx)
+                self.lastNoteSamplePos[ch] = -1
+
+                # Print the modwave out
         if self.modWavePending:
             self.modWavePending = False
             # index 5, after the five wave tables
