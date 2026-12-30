@@ -35,6 +35,8 @@ def voiceLevels(data: int) -> tuple[int, int]:
 
 PCM_REFERENCE_NOTE = "C-4"  # Verified against Furnace VGM export
 
+# one chip's wave RAM.
+WaveBank = dict[int, list[list[int]]]
 
 class WSwan(Chip):
     NAME = "WSwan"
@@ -45,10 +47,6 @@ class WSwan(Chip):
 
     # turning this off temporarily because it fixes issues
     VOLUME_ZERO_IS_NOTE_OFF = False
-
-    CHIP_PERSISTENT_EFFECTS = {
-        "10", "11", "12", "13", "20"  # all supported effects
-    }
 
     CHIP_FURNACE_DEFAULT_EFFECTS = {
         "1000",  # wave select
@@ -64,23 +62,21 @@ class WSwan(Chip):
         self.freq_divisors: list[int] = [0] * self.CHANNELS
         self.enabled: list[bool] = [False] * self.CHANNELS
 
-        self.panning_vols = [0] * self.CHANNELS
+        self.panning_vols: list[int] = [0] * self.CHANNELS
 
         self.ch2_sample = False
         self.ch3_sweep = False
         self.ch4_noise = False
 
-        self.wavetable_offset: int = -1
-        self.wavetable_offset_dual: int = -1
-        self.wavetable_memory = {}  # entries created when needed
-        self.wavetable_memory_dual = {}
+        self.wavetable_offset: list[int] = [-1] * self.CHIP_COUNT   # per-chip
+        self.wavetable_memory: list[WaveBank] = [{} for _ in range(self.CHIP_COUNT)]  # entries created when needed
 
         self.sweep_amt: int = 0
         self.sweep_ticks: int = 0
         self.noise_tap: int = 0
 
         self.lastNote: list[str | None] = [None] * self.CHANNELS
-        self.voice_panning = [0] * self.CHANNELS
+        self.voice_panning: list[int] = [0] * self.CHANNELS
 
         # PCM helper variables
         self.pcmIndex = -1
@@ -90,7 +86,7 @@ class WSwan(Chip):
         self.pcmNoteRow = 0
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
-        if cmd == 0xBC:
+        if cmd == 0xBC: # write to registers
             register = operands[0]
             value = operands[1]
 
@@ -124,7 +120,7 @@ class WSwan(Chip):
                 case 0x91:
                     self.set_output_vol(value, dual, ctx)
                 case 0x94:
-                    self.set_voice_panning(value, dual, ctx)
+                    self.voice_panning[1 + self.get_dual_offset(dual)] = value
                 case 0x95:
                     # sound test; unnecessary?
                     ctx.debug.write(
@@ -133,7 +129,6 @@ class WSwan(Chip):
                     self.set_speaker_vol(value, dual, ctx)
                 case _:
                     self.reportUnknownRegister(register, value, ctx)
-
         elif cmd == 0xC6:  # write to wavetable memory
             mem_offset = (operands[0] << 8) + operands[1]
             value: int = operands[2]
@@ -146,16 +141,10 @@ class WSwan(Chip):
             channel = (mem_offset & 0b0000_0000_0011_0000) >> 4
             wave_entry = (mem_offset & 0b0000_0000_0000_1111)
 
-            if not dual:
-                if mem_location not in self.wavetable_memory:
-                    self.wavetable_memory[mem_location] = [
-                        [0] * 16 for _ in range(4)]
-                self.wavetable_memory[mem_location][channel][wave_entry] = value
-            else:
-                if mem_location not in self.wavetable_memory_dual:
-                    self.wavetable_memory_dual[mem_location] = [
-                        [0] * 16 for _ in range(4)]
-                self.wavetable_memory_dual[mem_location][channel][wave_entry] = value
+            if mem_location not in self.wavetable_memory[dual]:
+                self.wavetable_memory[dual][mem_location] = [
+                    [0] * 16 for _ in range(self.BASE_CHANNELS)]
+            self.wavetable_memory[dual][mem_location][channel][wave_entry] = value
         else:
             raise SystemExit(f"Unknown command to WSwan: {cmd}")  # what
 
@@ -247,24 +236,20 @@ class WSwan(Chip):
                          0x11, self.noise_tap, ctx)
 
     def output_wavetables(self, ctx: ContextManager):
-        # this is beautiful in a twisted way
-        # reminder that im 99% sure wonderswan dual support is useless
-        # so all my jank is for naught
-        dual_options = [False]+([True] if self.DUAL else [])
 
-        for dual in dual_options:
-            offset = self.wavetable_offset if not dual else self.wavetable_offset_dual
-            wavetable_memory = self.wavetable_memory if not dual else self.wavetable_memory_dual
+        for chip in range(self.CHIP_COUNT):
+            offset = self.wavetable_offset[chip]
+            banks: WaveBank = self.wavetable_memory[chip]
 
-            if offset not in wavetable_memory:
+            if offset not in banks:
                 ctx.debug.write(
-                    "WSwan error: set wavetable from invalid memory address\n")
+                    f"{self.NAME} error: set wavetable from invalid memory address\n")
                 continue
-            wavetable_memory = wavetable_memory[offset]
+            bank = banks[offset]
 
             wavetables = []
-            for ch in range(4):
-                wave_raw = wavetable_memory[ch]
+            for ch in range(self.BASE_CHANNELS):
+                wave_raw = bank[ch]
                 # also fix the order in this step
                 wave_samples_nested = [
                     [byte & 0x0F, (byte & 0xF0) >> 4] for byte in wave_raw]
@@ -279,10 +264,7 @@ class WSwan(Chip):
 
     def set_wavetables(self, data: int, dual: bool, ctx: ContextManager):
         ctx.debug.write("Setting wavetables.\n")
-        if not dual:
-            self.wavetable_offset = data
-        else:
-            self.wavetable_offset_dual = data
+        self.wavetable_offset[dual] = data
 
         for ch in self.get_channel_range(dual):
             self.writeEffect(ch, 0x10, ch, ctx)
@@ -389,9 +371,6 @@ class WSwan(Chip):
             0x20, effect, ctx
         )
 
-    def set_voice_panning(self, data: int, dual: bool, _ctx: ContextManager):
-        self.voice_panning[1 + self.get_dual_offset(dual)] = data
-
     def set_speaker_vol(self, data: int, _dual: bool, ctx: ContextManager):
         # "The exact volume levels have not been verified"
         # "This port does not affect the headphone output in any way"
@@ -401,6 +380,5 @@ class WSwan(Chip):
 
     def finishUp(self, ctx: ContextManager):
         self.output_wavetables(ctx)
-        # if we never got the end of voice mode
-        self.flushPcm(ctx)
+        self.flushPcm(ctx)  # if we never got the end of voice mode
         self.write_sample_files(ctx)

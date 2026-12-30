@@ -42,8 +42,6 @@ class K051649(Chip):
     VOLUME_ZERO_IS_NOTE_OFF = False  # key off is a separate thing
     WAVETABLE_OUTPUT = True
 
-    CHIP_PERSISTENT_EFFECTS = {"10"}
-
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip, 5)
 
@@ -56,7 +54,7 @@ class K051649(Chip):
         self.lastKey = [False] * self.CHANNELS  # previous keyOn/keyOff state.
         self.keyedOnThisRow = [False] * self.CHANNELS # whether a keyOn event happened this row at all
 
-    def configureFromHeader(self, headers: bytes):
+    def configureFromHeader(self, headers: bytes, ctx: ContextManager):
         clock = int.from_bytes(headers[0x9C:0xA0], "little")
         self.sccplus = bool(clock & 0x80000000) # if bit 31 is set, it's K052539
         if self.sccplus:

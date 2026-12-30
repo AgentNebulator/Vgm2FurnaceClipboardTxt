@@ -23,8 +23,6 @@ class VSU(Chip):
 
     WAVETABLE_OUTPUT = True
 
-    # waveform, noise length, mod waveform
-    CHIP_PERSISTENT_EFFECTS = {"10", "11", "12", "13", "15", "EA"}
     # center panning full volume, noise mode off
     CHIP_FURNACE_DEFAULT_EFFECTS = {"08FF", "1100", "1200"}
 
@@ -46,7 +44,7 @@ class VSU(Chip):
         #  some other things are buggy in the output sorry i cant tell why
 
         # sloppily pasted in from HuC, unsure if all necessary
-        self.pendingNote = [False] * self.CHANNELS
+        self.pendingNote: list[bool] = [False] * self.CHANNELS
         self.lastNote: list[str | None] = [None] * self.CHANNELS
         self.legatoOn: list[bool] = [False] * self.CHANNELS
         self.keyedOnThisRow: list[bool] = [False] * self.CHANNELS
@@ -56,11 +54,12 @@ class VSU(Chip):
         self.noteOffPending = [False] * self.CHANNELS
 
         if self.CLOCK_SPEED != VSU_FURNACE_CLOCK:
+            # TODO couldn't we just do this in the fur writer
+            # I have no idea if this can actually happen but putting a warning just in case
             print(
                 f"Warning: VSU clock is {self.CLOCK_SPEED}, but Furnace uses "
                 f"{VSU_FURNACE_CLOCK} by default; set a custom clock in the Chip Manager "
                 f"or the pitch will be inaccurate.\n")
-            # I have no idea if this can actually happen but putting a warning just in case
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         register = (operands[0] << 8) | operands[1]
@@ -107,11 +106,11 @@ class VSU(Chip):
                         newControl = V & ~0x40
                         ctx.debug.write(
                             f"controls: {oldControl} {newControl}\n")
-                        if not bit(oldControl, 7) and bit(newControl, 7):
+                        if not bit(oldControl, 7) and bit(newControl, 7):  # off to on
                             self.lastNote[ch] = None
                             self.pendingNote[ch] = True
                             self.keyedOnThisRow[ch] = True
-                        elif bit(oldControl, 7) and not bit(newControl, 7):
+                        elif bit(oldControl, 7) and not bit(newControl, 7):  # on to off
                             if not self.pendingNote[ch]:
                                 self.noteOffPending[ch] = True
                             self.lastNote[ch] = None
@@ -157,7 +156,7 @@ class VSU(Chip):
                         self.writeEffect(ch, 0x10, self.ramAddress[ch], ctx)
 
                     case 0x7:  # sweep
-                        if ch == 4:
+                        if ch == 4:  # only the last channel has sweep
                             self.sweepControl = V
                             self.updateSweepMod(ctx)
                     case _:

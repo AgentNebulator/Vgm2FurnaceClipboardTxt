@@ -14,7 +14,7 @@ DIV_INSTRUMENT_VERSION = 232
 
 
 # INSTRUMENT MACROS
-#
+
 def macroBlock(code: int, values: list[int], wordSize: int = 2,
                loop: int = 0xFF, release: int = 0xFF, speed: int = 1) -> bytearray:
     # code, length, loop, release, mode, flags, delay, speed, then length*wordSize of data
@@ -103,7 +103,7 @@ class Wavetable:
 
 class Instrument:
     TYPE: int  # .fui instrument type number
-    MAGIC: bytes = b"FINS"  # mainline Furnace compatibility
+    MAGIC: bytes = b"FINS"  # mainline Furnace compatibility (can be overridden)
     SONG_MAGIC: bytes = b"INS2"
     VERSION: int = DIV_INSTRUMENT_VERSION
 
@@ -133,7 +133,6 @@ class Instrument:
         if file:
             data += self.MAGIC
         else:
-            # TODO: does this change on Furnace-B? it shouldn't but idk
             data += self.SONG_MAGIC
             data += len(featuralData).to_bytes(4, "little")
 

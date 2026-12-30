@@ -148,16 +148,10 @@ class YM2203(Chip):
         self.psg_freqs: list[int] = [0] * self.CHANNELS
         self.psg_vols: list[int] = [0] * self.CHANNELS
 
-        self.psg_modes: dict[SSGMode, bool] = {
-            SSGMode.TONE: True,
-            SSGMode.NOISE: False,
-            SSGMode.ENV: False
-        }
-        self.psg_modes_dual: dict[SSGMode, int] = {
-            SSGMode.TONE: True,
-            SSGMode.NOISE: False,
-            SSGMode.ENV: False
-        }
+        self.psg_modes: list[dict[SSGMode, bool]] = [
+            {SSGMode.TONE: True, SSGMode.NOISE: False, SSGMode.ENV: False}
+            for _ in range(self.CHIP_COUNT)
+        ]
 
         self.fm_num_high: list[int] = [0] * self.CHANNELS
         self.fm_num_low: list[int] = [0] * self.CHANNELS
@@ -210,15 +204,15 @@ class YM2203(Chip):
                 if mode == 0b10:
                     print(
                         "WARNING!!! CSM mode enabled on YM2203. "
-                        "This is not supported, and data will be ignored."
+                        "This is not supported yet, and data will be ignored."
                     )
                 elif mode != 0b00:
                     print(
                         "WARNING!!! Ext 3rd channel mode enabled on YM2203. "
-                        "This is not supported, and data will be ignored."
+                        "This is not supported yet, and data will be ignored."
                     )
 
-                ctx.debug.write(f"Set mode to {mode:#02x} (ignored).\n")
+                ctx.debug.write(f"YM2203 set mode to {mode:#02x} (ignored).\n")
 
             # operators on/off, fm channels
             case 0x28:
@@ -275,17 +269,13 @@ class YM2203(Chip):
             tone = bool(psg_tone & (2 ** ch))
             noise = bool(psg_noise & (2 ** ch))
 
-            if not dual:
-                self.psg_modes[SSGMode.TONE] = tone
-                self.psg_modes[SSGMode.NOISE] = noise
-            else:
-                self.psg_modes_dual[SSGMode.TONE] = tone
-                self.psg_modes_dual[SSGMode.NOISE] = noise
+            self.psg_modes[dual][SSGMode.TONE] = tone
+            self.psg_modes[dual][SSGMode.NOISE] = noise
 
             self.set_psg_mode(ch+3, dual, ctx)
 
     def set_psg_mode(self, ch: int, dual: bool, ctx: ContextManager):
-        modes = self.psg_modes if not dual else self.psg_modes_dual
+        modes = self.psg_modes[dual]
         env = modes[SSGMode.ENV]
         noise = modes[SSGMode.NOISE]
         tone = modes[SSGMode.TONE]
@@ -311,10 +301,7 @@ class YM2203(Chip):
             self.writeVolume(ch, self.psg_vols[ch], ctx)
 
         envelope_active = bool(data & 0b0001_0000)
-        if not dual:
-            self.psg_modes[SSGMode.ENV] = envelope_active
-        else:
-            self.psg_modes_dual[SSGMode.ENV] = envelope_active
+        self.psg_modes[dual][SSGMode.ENV] = envelope_active
 
         self.set_psg_mode(ch-self.get_dual_offset(dual), dual, ctx)
 
@@ -327,7 +314,7 @@ class YM2203(Chip):
     def set_psg_env_shape(self, data: int, dual: bool, ctx: ContextManager):
         channels = PSG_CHANNELS if not dual else PSG_CHANNELS_DUAL
         shape = (data & 0b0000_1111)
-        env_active = self.psg_modes[SSGMode.ENV] if not dual else self.psg_modes_dual[SSGMode.ENV]
+        env_active = self.psg_modes[dual][SSGMode.ENV]
 
         # lower nybble enables/disables envelope
         effect = (shape << 4) + int(env_active)

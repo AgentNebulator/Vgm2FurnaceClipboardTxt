@@ -18,7 +18,6 @@ class SN76489(Chip):
     NAME = "PSG"  # SN76489, used for Game Gear, Master System, etc.
     FURNACE_CHIP_ID = 0x03
 
-    CHIP_PERSISTENT_EFFECTS = {"20"}  # panning and noise mode
     CHIP_FURNACE_DEFAULT_EFFECTS = {"08FF", "2011"}
 
     def __init__(self, clockSpeed: int, dualChip: bool):
@@ -36,7 +35,6 @@ class SN76489(Chip):
         self.toneDivider        = 64
         self.noiseDivider       = 60
         self.m_stereo           = False
-        self.furnaceChipType    = 1     # matches the "SN76489" default variantName
 
         # helpers
         self.lastNote: list[str | None] = [None] * self.CHANNELS
@@ -90,7 +88,7 @@ class SN76489(Chip):
             case _:
                 self.reportUnknownRegister(register, data, ctx)
 
-    def configureFromHeader(self, headers: bytes):
+    def configureFromHeader(self, headers: bytes, ctx: ContextManager):
 
         clock = int.from_bytes(headers[0x0C:0x10], "little")
         feedback = int.from_bytes(headers[0x28:0x2A], "little")  # 0x28: SN76489 feedback (16 bits)
@@ -123,32 +121,32 @@ class SN76489(Chip):
         match width:
             case 0x0F:  # 15-bit LFSR, feedback mask 0x4000
                 if bit(flags, 3):
-                    self.variantName, self.furnaceChipType = "SN94624", 8
+                    self.setChipType(8, "SN94624")
                 else:
-                    self.variantName, self.furnaceChipType = "SN76489", 1
+                    self.setChipType(1, "SN76489")
 
             case 0x10:  # 16-bit LFSR, feedback mask 0x8000
                 if feedback == 0x0009:
                     if self.m_stereo:
-                        self.variantName, self.furnaceChipType = "Game Gear", 3
+                        self.setChipType(3, "Game Gear")
                     else:
-                        self.variantName, self.furnaceChipType = "Sega VDP", 0
+                        self.setChipType(0, "Sega VDP")
                 elif feedback == 0x0022:
                     # "if Tandy noise mode enabled" -> bit 1 splits the two
                     if self.m_ncr_style_psg and not bit(flags, 1):
-                        self.variantName, self.furnaceChipType = "PSSJ-3", 7
+                        self.setChipType(7, "PSSJ-3")
                     else:
-                        self.variantName, self.furnaceChipType = "NCR8496", 6
+                        self.setChipType(6, "NCR8496")
                 else:
                     print(f"{self.NAME}: unrecognised 16-bit feedback pattern "
                           f"{feedback:#06x}; assuming {self.variantName}.")
 
             case 0x11:  # 17-bit LFSR, feedback mask 0x10000
                 if bit(flags, 3):
-                    self.variantName, self.furnaceChipType = "SN76494", 9
+                    self.setChipType(9, "SN76494")
                 else:
                     # SN76496 is "identical in operation to the SN76489A"
-                    self.variantName, self.furnaceChipType = "SN76489A", 4
+                    self.setChipType(4, "SN76489A")
 
             case _:
                 print(f"{self.NAME}: unrecognised shift register width {width}; "
@@ -270,7 +268,7 @@ class T6W28(SN76489):
 
         return 0xF - (outVol - volL), 0xF - (outVol - volR) # panning should always have one side be 0xF
 
-    def configureFromHeader(self, _headers: bytes):
+    def configureFromHeader(self, _headers: bytes, _ctx: ContextManager):
         # No different variants to configure
         pass
 

@@ -52,8 +52,6 @@ class ES5503(Chip):
     FURNACE_CHIP_ID = 0xD2
     SAMPLE_OUTPUT = True
 
-    CHIP_PERSISTENT_EFFECTS = {"11", "12"}
-
     SHOULD_APPLY_DETUNE = False # might be scuffed
 
     def __init__(self, clockSpeed: int, dualChip: bool):
@@ -186,10 +184,11 @@ class ES5503(Chip):
                             f"65536 bytes of sample memory, so some won't fit\n", ctx)
         self.write_sample_files(ctx)
 
-    def configureFromHeader(self, headers: bytes):
+    def configureFromHeader(self, headers: bytes, ctx: ContextManager):
         self.outputs = headers[0xd4] if len(headers) > 0xd4 else 0
         if self.outputs == 0:
             self.outputs = 2  # field wasn't filled in, assuming stereo
         if self.outputs < 2:
-            print(f"{self.NAME}: this song is mono. Set the chip to mono in Furnace-B's "
-                  f"Chip Manager to match the original hardware.")
+            self.addFlag("monoOutput", "true",
+                         f"{self.NAME}: this song is mono. Set the chip to mono in Furnace-B's "
+                      f"Chip Manager to match the original hardware.")

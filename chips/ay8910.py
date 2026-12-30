@@ -48,17 +48,30 @@ class CONFIG_T(IntEnum):
     PSG_HAS_EXPANDED_MODE = 0x8
 
 AY_FEATURES = {
-    0x00: 0,  # AY8910
-    0x01: 0,  # AY8912
-    0x02: 0,  # AY8913
+    0x00: 0,  # AY-3-8910
+    0x01: 0,  # AY-3-8912
+    0x02: 0,  # AY-3-8913
     0x03: CONFIG_T.PSG_PIN26_IS_CLKSEL | CONFIG_T.PSG_HAS_EXPANDED_MODE,  # AY8930
+    0x04: 0,  # AY-3-8914
     0x10: CONFIG_T.PSG_PIN26_IS_CLKSEL,  # YM2149
     0x11: CONFIG_T.PSG_PIN26_IS_CLKSEL,  # YM3439
 }
 
 AY_VARIANTS = {
-    0x00: "AY-3-8910", 0x01: "AY-3-8912", 0x02: "AY-3-8913", 0x03: "AY8930",
-    0x10: "YM2149",    0x11: "YM3439",    0x12: "YMZ284",    0x13: "YMZ294",
+    0x00: "AY-3-8910", 0x01: "AY-3-8912", 0x02: "AY-3-8913",
+    0x03: "AY8930",    0x04: "AY-3-8914", 0x10: "YM2149",
+    0x11: "YM3439",    0x12: "YMZ284",    0x13: "YMZ294"
+}
+
+# missing ones aren't in Furnace
+AY_FURNACE_TYPES = {
+    0x00: 0,   # AY-3-8910
+    0x01: 0,   # AY-3-8912  - pin-reduced 8910
+    0x02: 0,   # AY-3-8913  - pin-reduced 8910
+    0x04: 3,   # AY-3-8914
+    0x10: 1,   # YM2149
+    0x11: 1,    # YM3439 is auditorily identical to YM2149
+    0x12: 1,    0x13: 1 # YMZ284 and YMZ294 are the same but mono... the VGM won't write panning anyway, right?
 }
 
 def getShapeRegister(channel: int) -> int:
@@ -69,7 +82,6 @@ class AY8910(Chip):
     NAME = "AY8910" # aka AY-3-8910, AY-3-8912, etc.
     FURNACE_CHIP_ID = 0x80
 
-    CHIP_PERSISTENT_EFFECTS = {"12", "20", "21", "22", "23", "24"}
     CHIP_FURNACE_DEFAULT_EFFECTS = {"1200", "2000", "2100", "2200", "2300", "2400"}
 
     def __init__(self, clockSpeed: int, dualChip: bool):
@@ -85,16 +97,22 @@ class AY8910(Chip):
         self.lastNote: list[str | None] = [None] * self.CHANNELS
         self.lastShape: list[int | None] = [None] * self.CHANNELS
 
-    def configureFromHeader(self, headers: bytes):
+    def configureFromHeader(self, headers: bytes, ctx: ContextManager):
         if len(headers) <= 0x79:
             return  # in pre-1.51 VGM spec the fields we want to look at are absent
-        chipType = headers[0x78]
-        self.m_feature = AY_FEATURES.get(chipType, 0)
+        ayType = headers[0x78]
+        self.m_feature = AY_FEATURES.get(ayType, 0)
         self.clkSel = bool(headers[0x79] & 0x10)  # YM2149 pin 26
-        self.variantName = AY_VARIANTS.get(chipType, self.NAME)
+        self.variantName = AY_VARIANTS.get(ayType, self.NAME)
+
+        furnaceType = AY_FURNACE_TYPES.get(ayType)
+        if furnaceType is not None:
+            self.setChipType(furnaceType, self.variantName)
+
+
         if self.variantName == "AY8930":
-            self.separateFurnaceChipWarning("Microchip AY8930", "AY-3-8910")
-            # This can be removed when we implement the fur writer
+            self.FURNACE_CHIP_ID = 0x9a # fully separate chip in Furnace!
+            self.separateFurnaceChipWarning(ctx, "Microchip AY8930", "AY-3-8910")
 
     @property
     def hasInternalDivider(self) -> bool:

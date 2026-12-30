@@ -3,6 +3,7 @@ import struct
 import math
 from typing import TYPE_CHECKING, Literal
 from furnacehelper import PROJECT_FILE_FORMAT_VER, PATTERN_SIZE, CHROMATIC_SCALE, FurnaceChannel
+from chips.base import Flag
 
 if TYPE_CHECKING:
     from context import ContextManager
@@ -39,6 +40,16 @@ def makeAssetDir(assetsNum: int) -> bytearray:
 
     return assetDirData
 
+def makeChipFlags(flags: dict[str, Flag]) -> bytearray:
+    if not flags:
+        # nothing to do
+        return bytearray()
+    payload = "".join(f"{key}={flag.value}\n" for key, flag in flags.items()).encode()
+    payload += b"\x00"
+    block = bytearray(b"FLAG")
+    block += len(payload).to_bytes(4, LE)
+    block += payload
+    return block
 
 def patternHelper(patternLines: list[FurnaceChannel]) -> bytearray:
     patternData = bytearray()
@@ -124,6 +135,11 @@ class ProjectFileWriter:
         self.pal: bool = ctx.pal
         self.chipIds: list[int] = [
             chip.FURNACE_CHIP_ID for chip in ctx.chips.values() for _ in range(chip.CHIP_COUNT)
+        ]
+
+        self.chipFlags: list[dict[str, Flag]] = [
+            # This assumes that the flags are the same for both halves of the dual chip
+            chip.flags for chip in ctx.chips.values() for _ in range(chip.CHIP_COUNT)
         ]
 
         self.channelsNum: int = len(effectColumns)
@@ -221,10 +237,15 @@ class ProjectFileWriter:
             (instrumentsNum * 4) + (wavetablesNum * 4)  # + (samplesNum * 4)
         )
 
+        flagBlocks = [makeChipFlags(f) for f in self.chipFlags]
+        flagsTotalSize = sum(len(b) for b in flagBlocks)
+
         assetPointerOffset = (
             self.FILE_HEADER_SIZE +
-            songInfoSize + instDirSize + waveDirSize + sampDirSize
+            songInfoSize + instDirSize + waveDirSize + sampDirSize +
+            flagsTotalSize
         )
+
 
         fileData += b"INFO"
         fileData += songInfoSize.to_bytes(4, LE)
@@ -268,8 +289,17 @@ class ProjectFileWriter:
         fileData += b"\x00" * 32
 
         # sound chip flag pointers
-        # we might have to modify this in the future but for now thankfully not
-        fileData += b"\x00" * 128
+        flagPointerOffset = (
+                self.FILE_HEADER_SIZE + songInfoSize +
+                instDirSize + waveDirSize + sampDirSize
+        )
+        for i in range(32):
+            if i < len(flagBlocks) and flagBlocks[i]:
+                fileData += flagPointerOffset.to_bytes(4, LE)
+                flagPointerOffset += len(flagBlocks[i])
+            else:
+                # fill in everything else with 0s
+                fileData += (0).to_bytes(4, LE)
 
         assert len(fileData) == self.FILE_HEADER_SIZE + 256
 
@@ -409,6 +439,10 @@ class ProjectFileWriter:
         fileData += makeAssetDir(instrumentsNum)
         fileData += makeAssetDir(wavetablesNum)
         fileData += makeAssetDir(samplesNum)
+
+        # CHIP FLAGS
+        for block in flagBlocks:
+            fileData += block
 
         # ASSETS
         for inst in self.instruments:

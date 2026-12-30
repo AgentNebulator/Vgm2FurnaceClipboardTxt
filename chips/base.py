@@ -12,6 +12,11 @@ if TYPE_CHECKING:
 # This clutters up the debug like crazy, disabling it
 SHOULD_REPORT_ALL_REGISTER_WRITES_TO_DEBUG = True
 
+class Flag:
+    def __init__(self, value: str, legacyFallbackMessage: str):
+        self.value: str = value
+        self.legacyFallbackMessage: str = legacyFallbackMessage
+        # we print legacyFallbackMessage in legacy mode
 
 def signed8(data: int) -> int:
     # reinterpret an unsigned byte as signed, like an (int8_t) cast in C
@@ -26,11 +31,18 @@ def bit(data: int, bitIndex: int) -> int:
 # BASE_FURNACE_DEFAULT_EFFECTS: Furnace's initial state is equal to these, so we don't need to write them on row 1
 BASE_FURNACE_DEFAULT_EFFECTS: set[str] = {"E580"}
 
-# BASE_PERSISTENT_EFFECTS: Effects that are persistent and don't need to be written twice in a row.
-# TODO: look into that. It's possible that this is just ALL effects but I didn't want to miss something.
-#  If someone can confirm this, this could be removed / replaced with a set of NON-persistent effects if there are any.
-BASE_PERSISTENT_EFFECTS: set[str] = {"08", "E5"}  # Effects for de-dupeing
-
+# BASE_NON_PERSISTENT_EFFECTS: The vast majority of effects are continuous (see Furnace effects.md) but there
+# are a couple that aren't. We don't emit many of these anyway currently, but it's worth setting up.
+BASE_NON_PERSISTENT_EFFECTS: set[str] = {
+    "F1", "F2", "F8", "F9",  # single-tick pitch up/down, volume up/down
+    "DC",                    # delayed mute
+    "E6", "E8", "E9",        # quick legato (compat / up / down)
+    "EC", "ED",              # note cut, note delay
+    "0B", "0D",              # jump to order, pattern break
+    "0C",                    # retrigger
+    "09",                    # set sample offset (re-applied per note)
+    "03",                    # portamento: technically continuous... but self-cancels on arrival
+}
 
 class Chip:
     """Common interface for all the chip handlers."""
@@ -53,7 +65,7 @@ class Chip:
     # chip-specific, redefine these in chip subclasses as needed
     CHIP_FURNACE_DEFAULT_EFFECTS: set[str] = set()
     # chip-specific, redefine these in chip subclasses as needed
-    CHIP_PERSISTENT_EFFECTS: set[str] = set()
+    CHIP_NON_PERSISTENT_EFFECTS: set[str] = set()
 
     # I THINK this is safe? If you get bad detuning turn this off
     SHOULD_APPLY_DETUNE = True
@@ -63,8 +75,8 @@ class Chip:
         return BASE_FURNACE_DEFAULT_EFFECTS | self.CHIP_FURNACE_DEFAULT_EFFECTS
 
     @property
-    def PERSISTENT_EFFECTS(self) -> set[str]:
-        return BASE_PERSISTENT_EFFECTS | self.CHIP_PERSISTENT_EFFECTS
+    def NON_PERSISTENT_EFFECTS(self) -> set[str]:
+        return BASE_NON_PERSISTENT_EFFECTS | self.CHIP_NON_PERSISTENT_EFFECTS
 
     @property
     def CHIP_COUNT(self) -> int:
@@ -74,19 +86,14 @@ class Chip:
         self.CLOCK_SPEED: int = clock_speed
         self.DUAL: bool = dual_chip  # if it's a dual chip
         self.BASE_CHANNELS: int = base_channels  # channels of a single chip
-        self.CHANNELS: int = self.BASE_CHANNELS * self.CHIP_COUNT
-        # chips with variants can override in configureFromHeader()
-        self.variantName = self.NAME
+        self.CHANNELS: int = self.BASE_CHANNELS * self.CHIP_COUNT   # total channels
+        self.variantName = self.NAME    # chips with variants can override in configureFromHeader()
 
-        # helper variables for writing panning to furnace without dupes
-        # not used for chips without panning obviously
-        self.overallVolume = [-1] * self.CHANNELS
-        self.effectPanL = [-1] * self.CHANNELS
-        self.effectPanR = [-1] * self.CHANNELS
+        self.flags: dict[str, Flag] = {} # flags that need to be written into a .fur (like custom clock)
+        # This assumes that the flags are the same for both halves of the dual chip which is hopefully true
 
-        self.lastVolume: list[int | None] = [None] * self.CHANNELS
-
-        self.reported: list[set[str]] = [set() for _ in range(self.CHANNELS)]
+        self.lastVolume: list[int | None] = [None] * self.CHANNELS  # last-written volume, for de-dupeing
+        self.reported: list[set[str]] = [set() for _ in range(self.CHANNELS)]   # whether a warning has been reported
 
         # instrument file tracking
         self.WRITTEN_INSTRUMENTS: list[bool] = [
@@ -206,6 +213,8 @@ class Chip:
         self.writeEffect(target, effectName, effectParameter, ctx)
         return False  # new value placed
 
+
+
     def write_instrument_file(self, inst: int, instrument: Instrument, ctx: ContextManager):
         ctx.debug.write(f"-=- Instrument {inst} -=-\n\n")
 
@@ -228,12 +237,12 @@ class Chip:
         ctx.debug.write(f"-=- End Instrument {inst} -=-\n")
 
     def flushRow(self, ctx: ContextManager):
-        """Call right before the end of a row."""
+        """Called right before the end of a row."""
         pass
 
     def finishUp(self, ctx: ContextManager):
         """Call after whole VGM is parsed, for anything that needs wrapping up,
-        such as writing instrument or wavetable files."""
+        such as writing instrument, wavetable, or sample files."""
         pass
 
     def write_wavetable_files(self, wavetables: list[Wavetable], ctx: ContextManager):
@@ -300,7 +309,7 @@ class Chip:
         ctx.debug.write(f"unknown {self.variantName} register {
             register:02X} (data written was {data:02X})")
 
-    def configureFromHeader(self, headers: bytes):
+    def configureFromHeader(self, headers: bytes, ctx: ContextManager):
         # Chips needing header fields beyond the clock can override this.
         pass
 
@@ -341,12 +350,24 @@ class Chip:
         """Called for every VGM data block. Chips that use data blocks can override this."""
         pass
 
-    def separateFurnaceChipWarning(self, variant: str | None = None,
+    def separateFurnaceChipWarning(self, ctx: ContextManager, variant: str | None = None,
                                    generalName: str | None = None):
-        # This can be removed when we implement the fur writer
         if variant is None:
             variant = self.variantName
         if generalName is None:
             generalName = self.NAME
-        print(f"Warning: {variant} is a separate chip from {
-              generalName} in Furnace!")
+        if ctx.legacy:
+            print(f"Warning: {variant} is a separate chip from {
+                  generalName} in Furnace!")
+
+    def addFlag(self, key: str, value: str, legacyFallbackMessage: str=""):
+        if legacyFallbackMessage == "":
+            legacyFallbackMessage = f"Set {key} to {value} in the Chip Manager."
+        self.flags[key] = Flag(value, legacyFallbackMessage)
+
+    def setChipType(self, chipType: int, name: str=""):
+        if name == "":
+            name = f"option #{chipType}"
+        else:
+            self.variantName = name
+        self.addFlag("chipType", str(chipType), f"Set chip type to {name} (option #{chipType}) in the Chip Manager if the option exists (if not it's probably not audibly different anyway).")

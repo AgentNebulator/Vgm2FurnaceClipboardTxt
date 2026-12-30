@@ -55,7 +55,6 @@ class HuC6280(Chip):
     VOLUME_ZERO_IS_NOTE_OFF = False # bit 7 of 0x04 is the real key-off
     WAVETABLE_OUTPUT = True
 
-    CHIP_PERSISTENT_EFFECTS = {"10", "11", "12", "13", "17", "EA"}
     CHIP_FURNACE_DEFAULT_EFFECTS = {"08FF", "1100"}  # center panning full volume, noise mode off
 
     def __init__(self, clockSpeed: int, dualChip: bool):
@@ -189,7 +188,6 @@ class HuC6280(Chip):
         right = channel.balance & 0x0F
         volume = channel.control & 0x1F
 
-        # TODO doublecheck all this
         if left == right:
             # symmetric balance
             volume = max(0, min(0x1F, volume + SCALE_TAB[left] - 0x1F))

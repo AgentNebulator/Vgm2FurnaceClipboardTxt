@@ -7,7 +7,7 @@ Requires Python 3.12+.
 
 -------------------------------
 
-Currently supports:
+The program currently supports:
 - YM2203
 - Pokey 
 - SAA1099
@@ -31,4 +31,4 @@ You can find that here: https://github.com/LTVA1/furnace/releases/tag/nightly-bu
 
 -------------------------------
 
-AI disclosure: Claude was used for debugging help and deciphering the weird variable names from vgm2txttrackers.
+AI disclosure: Claude was used for debugging and research.
