@@ -156,13 +156,13 @@ class HuC6280(Chip):
                         if bit(~selectedChannel.control, 7):
                             # MAME comment: "wave pointer is increased at writing data when sound playback is off??"
                             selectedChannel.index = (selectedChannel.index + 1) & 0x1F
-                        # TODO: write waveform effect 10xx
+                        # Don't need to actually emit the effect until we get a key on, it's safely stored.
                     case 0x40: # Direct D/A
                         selectedChannel.dda = data & 0x1F
                         # TODO: implement samples, we can totally do this now
-                        ctx.debug.write(f"Samples are unsupported, sorry! Do this part of the rip in your DAW.")
+                        ctx.debug.write(f"Samples are currently unsupported, sorry! Do this part of the rip in your DAW.")
                     case _:
-                        ctx.debug.write(f"Warning, weird path within {register:02X}")
+                        ctx.debug.write(f"WARNING: Unhandled path within {self.variantName} waveform handler (register {register:02X})")
             case 0x07:
                 # noise control (enable, frequency)
                 assert selectedChannel is not None
