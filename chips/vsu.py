@@ -214,7 +214,7 @@ class VSU(Chip):
     def flushRow(self, ctx: ContextManager):
         ctx.debug.write("Flushing row\n")
         ctx.debug.write(str(self.pendingNote)+"\n")
-        ctx.debug.write("freqs"+str(self.frequency)+"\n")
+        ctx.debug.write("freqs "+str(self.frequency)+"\n")
 
         for ch in range(self.CHANNELS):
             if self.pendingNote[ch] and bit(self.intervalControl[ch], 7):
