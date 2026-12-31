@@ -81,22 +81,25 @@ class FurnaceRawNote(FurnaceNote):
         self.rawValue: int = rawValue
 
 class FurnaceInstrument(FurnaceCell):
-    def __init__(self, string: str):
-        assert re.fullmatch("[0-9A-F]{2}", string)
+    def __init__(self, value: int):
+        string = f"{value:02X}"
+        assert re.fullmatch("[0-9A-F]{2}", string) # might be redundant idc
         super().__init__(string)
+        self.value = value
 
-    # TODO: figure out a non string conversion solution for these
     def getInt(self) -> int:
-        return int(self.string, 16)
+        return self.value
 
 
 class FurnaceVolume(FurnaceCell):
-    def __init__(self, string: str):
+    def __init__(self, value: int):
+        string = f"{value:02X}"
         assert re.fullmatch("[0-9A-F]{2}", string)
         super().__init__(string)
+        self.value = value
 
     def getInt(self) -> int:
-        return int(self.string, 16)
+        return self.value
 
 
 class FurnaceEffect(FurnaceCell):

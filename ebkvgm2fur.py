@@ -62,8 +62,8 @@ def main():
     furFilePath = baseOutputPath + ".fur"
 
     # TODO: maybe passing in this many variables indicates more stuff
-    # should be processed directly inside ContextManager,
-    # or maybe there's another solution
+    #  should be processed directly inside ContextManager,
+    #  or maybe there's another solution
     context = ContextManager(
         inputPath, clipboardPath, debugPath,
         furFilePath, assetDir, isPal, isLegacy

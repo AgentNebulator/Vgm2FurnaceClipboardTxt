@@ -136,14 +136,14 @@ class Chip:
         self.write(channel, Cell.NOTE, noteClass, ctx, line)
         if instrument >= 0:
             # Could possibly put the instrument part into a different function, not sure if needed.
-            self.write(channel, Cell.INSTRUMENT, FurnaceInstrument(f"{instrument:02X}"), ctx, line)
+            self.write(channel, Cell.INSTRUMENT, FurnaceInstrument(instrument), ctx, line)
 
     def writeRawNote(self, channel: int, rawValue, ctx, instrument=-1, line=None):
         """For writing raw frequency notes."""
         self.write(channel, Cell.NOTE, FurnaceRawNote(rawValue), ctx, line)
         if instrument >= 0:
             self.write(channel, Cell.INSTRUMENT,
-                       FurnaceInstrument(f"{instrument:02X}"), ctx, line)
+                       FurnaceInstrument(instrument), ctx, line)
 
     def applyDetune(self, channel: int, detune: int | None, ctx: ContextManager):
         if detune is None:
@@ -187,7 +187,7 @@ class Chip:
         #     if currentNote is None or isBlank(currentNote):
         #         self.writeNoteOff(channel, ctx)
 
-        volumeClass = FurnaceVolume(f"{volume:02X}")
+        volumeClass = FurnaceVolume(volume)
         self.write(channel, Cell.VOLUME, volumeClass, ctx)
 
     def writeEffect(self, channel: int, effectName: int, effectParameter: int,
