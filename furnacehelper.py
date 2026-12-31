@@ -31,6 +31,7 @@ BLANK_INSTRUMENT = ".."
 BLANK_VOLUME = ".."
 BLANK_EFFECT = "...."
 
+
 class Cell(StrEnum):
     """Which field to write"""
     NOTE = auto()
@@ -145,7 +146,8 @@ class FurnaceChannel:
                 assert isinstance(new, FurnaceNote) and len(new.string) == 3
                 self.note = new
             case Cell.INSTRUMENT:
-                assert isinstance(new, FurnaceInstrument) and len(new.string) == 2
+                assert isinstance(new, FurnaceInstrument) and len(
+                    new.string) == 2
                 self.instrument = new
             case Cell.VOLUME:
                 assert isinstance(new, FurnaceVolume) and len(new.string) == 2
@@ -284,7 +286,7 @@ class FurnaceLine:
     def debugString(self) -> str:
         return self.getFullString(self.effectCounts())
 
-    def isUnchanged(self) -> bool:
+    def isEmpty(self) -> bool:
         return all(channel.isBlank() for channel in self.channels)
 
     def effectCounts(self) -> list[int]:
