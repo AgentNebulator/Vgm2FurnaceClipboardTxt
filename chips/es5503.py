@@ -7,6 +7,9 @@ from furnacehelper import hzToNoteName
 # ES5503 is not actually supported by mainline Furnace. This code is written to fit LTVA1's "Furnace-B" fork.
 # See: https://github.com/LTVA1/furnace
 
+# More docs:
+# https://github.com/LTVA1/furnace/blob/master/doc/4-instrument/es5503.md
+
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
     from context import ContextManager
@@ -27,12 +30,27 @@ ES5503_DIVIDER = 894886.0 * 130.81 * 4 / 211.0
 
 WAVE_MASKS = (0x1ff00, 0x1fe00, 0x1fc00, 0x1f800, 0x1f000, 0x1e000, 0x1c000, 0x18000)
 
-def es5503Feature(oscMode: int, softpan: bool = False,
-                  phaseReset: bool = False) -> tuple[bytes, bytearray]:
-    # E3 packs three fields into one byte: mode in 7-6, softpan in 5, phase reset in 4
-    return b"E3", bytearray([((oscMode & 3) << 6)
-                             | (int(softpan) << 5)
-                             | (int(phaseReset) << 4)])
+def es5503Feature(oscMode: int,
+                  softpan: bool = False,
+                  phaseReset: bool = True) -> tuple[bytes, bytearray]:
+    # src: https://github.com/LTVA1/furnace/blob/master/src/engine/instrument.cpp#L830-L836 "writeFeatureE3()"
+
+    assert 0 <= oscMode <= 3, f"oscillator mode {oscMode} doesn't fit in two bits!"
+    # oscModes  0: Freerun
+    #           1: Oneshot
+    #           2: Sync/AM
+    #           3: Swap
+
+    # softpan is a virtual softpan channel
+
+    # phaseReset (phase reset on key on) is default to True in Furnace-B:
+    # "phase_reset_on_start(true)" in instrument.h
+
+    # E3 packs three fields into one byte...
+    return b"E3", bytearray([(oscMode << 6)             # mode in 7-6
+                             | (int(softpan) << 5)      # softpan in 5
+                             | (int(phaseReset) << 4)]) # phase reset in 4
+    # Yes, there's actually nothing in the bottom four bits (3-0).
 
 class ES5503Instrument(SampleInstrument):
     TYPE = 56
@@ -52,15 +70,12 @@ class ES5503(Chip):
     FURNACE_CHIP_ID = 0xD2
     SAMPLE_OUTPUT = True
 
-    SHOULD_APPLY_DETUNE = False # might be scuffed
-
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip, 32)
 
         self.m_oscillators = [ES5503_osc() for _ in range(self.CHANNELS)]
 
-        self.m_oscsenabled = 0
-        # removed m_scan_off
+        self.m_oscsenabled: int = 0
         self.waveRam = bytearray(0x20000)   # 128K: the pointer is 17 bits incl. the bank
 
         self.lastNote: list[str | None] = [None] * self.CHANNELS
@@ -75,28 +90,26 @@ class ES5503(Chip):
         self.debugPrintCommand(offset, data, dual, ctx)
         self.dualSanityCheck(offset, dual)
 
-        if offset < 0xe0:
-            osc = offset & 0x1f
+        if offset < 0xe0:   # per-oscillator registers
+            osc = offset & 0b0001_1111  # lowest five bits represent oscillator
 
-            # remove check_drift and refresh
-
-            match(offset & 0xe0):
-                case 0: # freq lo
+            match(offset & 0b1110_0000):   # remaining (upper) three bits represent what to do
+                case 0:     # freq lo
                     self.m_oscillators[osc].freq &= 0xff00
                     self.m_oscillators[osc].freq |= data
-                case 0x20: # freq high
+                case 0x20:  # freq high
                     self.m_oscillators[osc].freq &= 0x00ff
                     self.m_oscillators[osc].freq |= (data << 8)
-                case 0x40: # volume
+                case 0x40:  # volume
                     self.m_oscillators[osc].vol = data
-                case 0x60: # data, ignore writes
+                case 0x60:  # data, ignore writes
                     pass
-                case 0x80: # wavetable pointer
+                case 0x80:  # wavetable pointer
                     self.m_oscillators[osc].wavetblpointer &= 0x10000
                     self.m_oscillators[osc].wavetblpointer |= (data << 8)
                     self.WRITTEN_INSTRUMENTS[osc] = False
-                case 0xa0: # oscillator control
-                    # skip irqpend
+                case 0xa0:  # oscillator control
+                    # skip irqpend0
                     self.m_oscillators[osc].control = data
                     self.WRITTEN_INSTRUMENTS[osc] = False
                 case 0xc0:  # bank select / wavetable size / resolution
@@ -108,7 +121,7 @@ class ES5503(Chip):
                     self.m_oscillators[osc].wavetblsize = ((data >> 3) & 7)
                     self.m_oscillators[osc].resolution  = (data & 7)
                     self.WRITTEN_INSTRUMENTS[osc] = False
-                case _:
+                case _:     # unknown, shouldn't happen
                     self.reportUnknownRegister(offset, data, ctx)
         else: # global registers
             match offset:
@@ -158,6 +171,11 @@ class ES5503(Chip):
             if audible:
                 noteName, detune = hzToNoteName(self.hz(osc))
                 self.applyDetune(ch, detune, ctx)
+
+                # The detuning is very ugly on this chip because there really are songs that
+                # just detune everything by like 40 cents, and it's not in the VGM header or anything.
+                # Sorry this might really suck to edit but there is no real solution.
+
                 instrument = self.currentInstrument(
                     ch, ES5503Instrument(self.oscSample(osc),  (osc.control >> 1) & 3), ctx)
             else:
