@@ -134,7 +134,9 @@ class ProjectFileWriter:
     # having to use mostly the old formats here for compatibility with non-dev version
 
     FILE_HEADER_SIZE = 32
-    SPEED = 1
+    SPEED = 1 # Might be necessary to change this for certain situations, not sure.
+    MAX_ORDERS = 256
+    MAX_LINES = MAX_ORDERS * PATTERN_SIZE
 
     def __init__(self, effectColumns: list[int], ctx: ContextManager):
         self.pal: bool = ctx.pal
@@ -148,7 +150,16 @@ class ProjectFileWriter:
         ]
 
         self.channelsNum: int = len(effectColumns)
+        if len(ctx.lines) > self.MAX_LINES:
+            print(f"Warning: this song requires "
+                  f"{math.ceil(len(ctx.lines) / PATTERN_SIZE)} orders, but Furnace's "
+                  f"limit is {self.MAX_ORDERS}. Truncating to {self.MAX_LINES} rows. "
+                  f"Legacy clipboard output will be unaffected. "
+                  f"This is usually the result of a very weird / malformed file and should not "
+                  f"usually happen, so if you're stuck look for a different workflow to obtain your VGM.")
+            ctx.lines = ctx.lines[:self.MAX_LINES]
         self.ordersNum: int = math.ceil(len(ctx.lines) / PATTERN_SIZE)
+
         self.instruments: list[bytearray] = ctx.instruments
         self.wavetables: list[bytearray] = ctx.wavetables
         self.samples: list[bytearray] = ctx.samples
