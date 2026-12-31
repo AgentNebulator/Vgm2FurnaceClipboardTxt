@@ -194,9 +194,8 @@ class ContextManager:
             self.debug.write(f"WARNING: Overwrote {cell}: "
                              f"{oldValue.string} with {value.string}!\n")
 
-        self.debug.write(line.debugString() + "\n")
-
         line.set(index, cell, value)
+        self.debug.write(line.debugString() + "\n")
 
     @property
     def isFirstRow(self) -> bool:
