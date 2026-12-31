@@ -47,10 +47,10 @@ class Channel:
         self.legatoOn = False  # what we last told Furnace
         self.keyedOnThisRow = False  # whether this row's note is a real attack
 
+
 class HuC6280(Chip):
     NAME = "HuC6280"
     FURNACE_CHIP_ID = 0x05
-    # wave, noise mode, lfo setup, lfo speed, LEGACY sample mode
 
     VOLUME_ZERO_IS_NOTE_OFF = False # bit 7 of 0x04 is the real key-off
     WAVETABLE_OUTPUT = True
@@ -60,55 +60,67 @@ class HuC6280(Chip):
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip, 6)
 
-        self.channelSelect: int = 0
-        self.balance = 0 # global balance
-        self.lfoFrequency = 0
-        self.lfoControl = 0
-        self.enabled: int = 0
+        # I don't know if there are any genuine historical dual-HuC songs, but implementing
+        # per-chip variables just in case.
+
+        self.channelSelect: list[int] = [0] * self.CHIP_COUNT
+        self.balance = [0] * self.CHIP_COUNT # global balance
+        self.lfoFrequency = [0] * self.CHIP_COUNT
+        self.lfoControl = [0] * self.CHIP_COUNT
+        self.enabled = [0] * self.CHIP_COUNT
 
         self.wavetables: dict[tuple[int, ...], int] = {}
         self.myChannels: list[Channel] = [Channel(i) for i in range(self.CHANNELS)]
 
-        self.was_global_balance_set = False
+        self.was_global_balance_set = [False] * self.CHIP_COUNT
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
-        register = operands[0]
+        register = operands[0] & 0x7F
         data = operands[1]
 
-        dual = False
-        # TODO I don't think there are any actual dual-HuC games but worth defining it just in case
-        #  there's a custom VGM. It's probably not too hard to implement
+        dual = bool(operands[0] & 0x80)
 
         self.debugPrintCommand(register, data, dual, ctx)
         self.dualSanityCheck(register, dual)
 
-        # TODO idk if this chip even has dual capability but this line should change if so
-        selectedChannel = self.myChannels[self.channelSelect]
+        # Bizarrely, channel selects 6 and 7 exist on hardware and in .VGM but aren't mixed.
+        if self.channelSelect[dual] < self.BASE_CHANNELS:
+            selectedChannel = self.myChannels[self.get_dual_offset(dual) + self.channelSelect[dual]]
+        else:
+            selectedChannel = None  # no valid channel
+            if register in (0x02, 0x03, 0x04, 0x05, 0x06, 0x07):
+                # if we were going to write to the invalid channel, nope out
+                ctx.debug.write(f"Discarded write to invalid {self.variantName} channel {self.channelSelect[dual]} (data was {data}).\n")
+                return
+
 
         match register:
             # frequencies, psg channels
             case 0x00:
                 # channel select
-                self.channelSelect = data & 0x07
+                self.channelSelect[dual] = data & 0x07
             case 0x01:
                 # global balance
-                self.balance = data
+                self.balance[dual] = data
                 if data != 0xFF:
-                    self.reportOnce(0, "PCEGlobalBalance",
+                    self.reportOnce(self.get_dual_offset(dual), "PCEGlobalBalance",
                                     f"Warning: Furnace doesn't support {self.variantName} "
                                     f"global balance settings other than the default 0xFF.", ctx)
-                self.was_global_balance_set = True
+                self.was_global_balance_set[dual] = True
             case 0x02:
                 # channel frequency (LSB)
                 # math is literally copied from mame
+                assert selectedChannel is not None
                 selectedChannel.frequency = (selectedChannel.frequency & 0x0f00) | data
                 selectedChannel.pendingNote = True
             case 0x03:
                 # channel frequency (MSB)
+                assert selectedChannel is not None
                 selectedChannel.frequency = (selectedChannel.frequency & 0x00ff) | ((data << 8) & 0x0f00)
                 selectedChannel.pendingNote = True
             case 0x04:
                 # channel control(key - on, DDA mode, volume)
+                assert selectedChannel is not None
 
                 if bit(selectedChannel.control, 6) and bit(~data, 6):
                     selectedChannel.index = 0
@@ -128,16 +140,16 @@ class HuC6280(Chip):
                     selectedChannel.lastNote = None
 
                 selectedChannel.control = data
-                self.writeLevels(selectedChannel, ctx)
                 # Cache channel enable flag
-                self.enabled &= ~(1 << self.channelSelect)
-                self.enabled |= bit(data, 7) << self.channelSelect
+                self.enabled[dual] &= ~(1 << self.channelSelect[dual])
+                self.enabled[dual] |= bit(data, 7) << self.channelSelect[dual]
             case 0x05:
                 # channel balance
                 selectedChannel.balance = data
-                self.writeLevels(selectedChannel, ctx)
             case 0x06:
                 # channel waveform data
+
+                assert selectedChannel is not None
                 match selectedChannel.control & 0x40:
                     case 0x00: # Waveform
                         selectedChannel.waveform[selectedChannel.index & 0x1F] = data & 0x1F
@@ -153,30 +165,39 @@ class HuC6280(Chip):
                         ctx.debug.write(f"Warning, weird path within {register:02X}")
             case 0x07:
                 # noise control (enable, frequency)
+                assert selectedChannel is not None
                 channelOrder = selectedChannel.ORDER
                 if bit(selectedChannel.noiseControl, 7) != bit(data, 7):
                     # switching between noise and tone changed what the note is
                     selectedChannel.lastNote = None
 
                 selectedChannel.noiseControl = data
-                if channelOrder >= 4:
+                if self.hasNoise(selectedChannel):
                     self.writeEffect(channelOrder, 0x11, bit(data, 7), ctx)
                     selectedChannel.pendingNote = True
             case 0x08:
                 # lfo frequency
-                self.lfoFrequency = data
+                self.lfoFrequency[dual] = data
                 # lfo is chip general so can place it wherever
                 self.place_effect(self.get_channel_range(dual), 0x13, 255 - data, ctx)
             case 0x09:
                 # lfo control (enable, mode)
-                self.lfoControl = data
+                self.lfoControl[dual] = data
                 self.place_effect(self.get_channel_range(dual), 0x12, data & 0x03, ctx)
             case _:
                 self.reportUnknownRegister(register, data, ctx)
 
+    def hasNoise(self, channel: Channel) -> bool:
+        # Only the top two channels of each chip have a noise generator.
+        return channel.ORDER % self.BASE_CHANNELS >= 4
+
+    def inNoiseMode(self, channel: Channel) -> bool:
+        # If it CAN have noise and the noise control is on.
+        return self.hasNoise(channel) and bool(bit(channel.noiseControl, 7))
+
     def getNoteName(self, channel: Channel) -> tuple[str | None, int | None]:
         # note that this channel would produce or None if none
-        if channel.ORDER >= 4 and bit(channel.noiseControl, 7):
+        if self.inNoiseMode(channel):
             return NOTE_NAMES[noiseNoteIndex(channel.noiseControl)], None
         hz = hucHz(channel.frequency, self.CLOCK_SPEED)
         if hz <= 0:
@@ -208,6 +229,7 @@ class HuC6280(Chip):
 
     def flushRow(self, ctx: ContextManager):
         for channel in self.myChannels:
+            self.writeLevels(channel, ctx)
             if channel.pendingNote:
                 noteName, detune = self.getNoteName(channel)
 
@@ -216,8 +238,7 @@ class HuC6280(Chip):
 
                 if noteName is not None and noteName != channel.lastNote:
                     assert noteName is not None
-                    inNoiseMode = channel.ORDER >= 4 and bit(channel.noiseControl, 7)
-                    wantLegato = (not channel.keyedOnThisRow) and not inNoiseMode # must disable legato for noise mode
+                    wantLegato = (not channel.keyedOnThisRow) and not self.inNoiseMode(channel) # must disable legato for noise mode
                     if wantLegato != channel.legatoOn:
                         channel.legatoOn = wantLegato
                         self.writeEffect(channel.ORDER, 0xEA, int(wantLegato), ctx)
