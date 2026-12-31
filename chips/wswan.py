@@ -367,8 +367,8 @@ class WSwan(Chip):
             case 3:
                 effect = 1
             case _:
-                ctx.debug.write(f"Warning, invalid speaker amplification value {
-                                speaker_amplification}! Command was skipped.\n")
+                ctx.debug.write(f"Warning, invalid speaker amplification value "
+                                f"{speaker_amplification}! Command was skipped.\n")
                 return
 
         self.place_effect(
@@ -380,8 +380,8 @@ class WSwan(Chip):
         # "The exact volume levels have not been verified"
         # "This port does not affect the headphone output in any way"
         # so, unimplementable but also does nothing on furnace default settings lol
-        ctx.debug.write(f"Ignored {self.NAME} speaker volume set (value {
-                        data:X}) at register 9E\n")
+        ctx.debug.write(f"Ignored {self.NAME} speaker volume set "
+                        f"(value {data:X}) at register 9E\n")
 
     def finishUp(self, ctx: ContextManager):
         self.output_wavetables(ctx)

@@ -15,8 +15,7 @@ DIV_ENGINE_VERSION = 260
 PROJECT_FILE_FORMAT_VER = 232
 
 # Define constants
-CLIPBOARD_STRING: str = f"org.tildearrow.furnace - Pattern Data ({
-    DIV_ENGINE_VERSION})"
+CLIPBOARD_STRING: str = f"org.tildearrow.furnace - Pattern Data ({DIV_ENGINE_VERSION})"
 
 CHROMATIC_SCALE = "C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"
 
@@ -69,7 +68,6 @@ def isBlank(value: FurnaceCell | None) -> bool:
     else:
         return all([c == '.' for c in value.string])
 
-
 class FurnaceNote(FurnaceCell):
     def __init__(self, string: str, hz: float | None = None):
         # could make a regex for this one too but im not gonna bother rn
@@ -78,6 +76,10 @@ class FurnaceNote(FurnaceCell):
 
         self.hz: float | None = hz
 
+class FurnaceRawNote(FurnaceNote):
+    def __init__(self, rawValue: int):
+        super().__init__(f"RAW") # placeholder for asserts for 3 chars long
+        self.rawValue: int = rawValue
 
 class FurnaceInstrument(FurnaceCell):
     def __init__(self, string: str):
@@ -143,14 +145,13 @@ class FurnaceChannel:
     def set(self, cell: Cell, new: FurnaceCell):
         match cell:
             case Cell.NOTE:
-                assert isinstance(new, FurnaceNote) and len(new.string) == 3
+                assert isinstance(new, FurnaceNote)
                 self.note = new
             case Cell.INSTRUMENT:
-                assert isinstance(new, FurnaceInstrument) and len(
-                    new.string) == 2
+                assert isinstance(new, FurnaceInstrument)
                 self.instrument = new
             case Cell.VOLUME:
-                assert isinstance(new, FurnaceVolume) and len(new.string) == 2
+                assert isinstance(new, FurnaceVolume)
                 self.volume = new
             case Cell.EFFECT:
                 raise SystemExit(
@@ -173,10 +174,9 @@ class FurnaceChannel:
 
     def debug(self) -> str:
         return (
-            f"note: {self.note.string if self.note is not None else "blank"},"
-            f"inst: {
-                self.instrument.string if self.instrument is not None else "blank"},"
-            f"vol: {self.volume.string if self.volume is not None else "blank"},"
+            f"note: {self.note.string if self.note is not None else 'blank'},"
+            f"inst: {self.instrument.string if self.instrument is not None else 'blank'},"
+            f"vol: {self.volume.string if self.volume is not None else 'blank'},"
             f"effects: {[e.string for e in self.effects]}"
         )
 

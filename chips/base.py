@@ -1,6 +1,7 @@
 from __future__ import annotations
 import os
-from furnacehelper import hzToNoteName, Cell, formatEffect, FurnaceCell, FurnaceNote, FurnaceInstrument, FurnaceVolume, FurnaceEffect
+from furnacehelper import (hzToNoteName, Cell, formatEffect,
+                           FurnaceCell, FurnaceNote, FurnaceInstrument, FurnaceVolume, FurnaceEffect, FurnaceRawNote)
 from furnacefiles import Sample, Instrument, Wavetable
 from typing import TYPE_CHECKING, Sequence
 from collections.abc import Hashable
@@ -135,8 +136,14 @@ class Chip:
         self.write(channel, Cell.NOTE, noteClass, ctx, line)
         if instrument >= 0:
             # Could possibly put the instrument part into a different function, not sure if needed.
-            instrumentClass = FurnaceInstrument(f"{instrument:02X}")
-            self.write(channel, Cell.INSTRUMENT, instrumentClass, ctx, line)
+            self.write(channel, Cell.INSTRUMENT, FurnaceInstrument(f"{instrument:02X}"), ctx, line)
+
+    def writeRawNote(self, channel: int, rawValue, ctx, instrument=-1, line=None):
+        """For writing raw frequency notes."""
+        self.write(channel, Cell.NOTE, FurnaceRawNote(rawValue), ctx, line)
+        if instrument >= 0:
+            self.write(channel, Cell.INSTRUMENT,
+                       FurnaceInstrument(f"{instrument:02X}"), ctx, line)
 
     def applyDetune(self, channel: int, detune: int | None, ctx: ContextManager):
         if detune is None:
@@ -144,9 +151,9 @@ class Chip:
         if self.SHOULD_APPLY_DETUNE:
             self.writeEffect(channel, 0xE5, detune, ctx)
         else:
-            ctx.debug.write(f"Warning: discarded {self.variantName} detune E5{
-                detune:02X} on channel {channel} because detune isn't implemented "
-                f"for this chip!!\n")
+            ctx.debug.write(f"Warning: discarded {self.variantName} detune "
+                f"E5{detune:02X} on channel {channel} because detune "
+                f"isn't implemented yet for this chip!!\n")
 
     def writeNoteFromHz(self, channel: int, hz: float, ctx: ContextManager, instrument=-1):
         noteName, detune = hzToNoteName(hz)
@@ -168,8 +175,8 @@ class Chip:
             return
         self.lastVolume[channel] = volume
         if volume < 0:
-            raise SystemExit(f"{self.variantName} ch{channel}: volume {
-                             volume:#x} out of range!")
+            raise SystemExit(f"{self.variantName} ch{channel}: volume"
+                             f"{volume:#x} out of range!")
         # Commented out because it breaks things:
         # sometimes a VGM will set a note, set volume to 0, and then
         # bring the volume back up, expecting the note to continue
@@ -187,11 +194,11 @@ class Chip:
                     ctx: ContextManager, wideParameter=False) -> bool:
         # Places an effect in a slot
         if effectName < 0:
-            raise SystemExit(f"{self.variantName} ch{channel}: effect ID {
-                             effectName:#x} out of range")
+            raise SystemExit(f"{self.variantName} ch{channel}: effect ID "
+                             f"{effectName:#x} out of range")
         if effectParameter < 0:
-            raise SystemExit(f"{self.variantName} ch{channel}: effect parameter {
-                             effectParameter:#x} out of range")
+            raise SystemExit(f"{self.variantName} ch{channel}: effect parameter "
+                             f"{effectParameter:#x} out of range")
 
         value = formatEffect(effectName, effectParameter,
                              wideParameter=wideParameter)
@@ -215,8 +222,8 @@ class Chip:
 
         target = min(channelRange,
                      key=lambda c: len(ctx.currentLine.getEffectStrings(c)))
-        ctx.debug.write(f"Placing {value} on channel {
-                        target} of {channelRange}\n")
+        ctx.debug.write(f"Placing {value} on channel "
+                        f"{target} of {channelRange}\n")
         self.writeEffect(target, effectName, effectParameter, ctx)
         return False  # new value placed
 
@@ -225,8 +232,7 @@ class Chip:
 
         # asset file writing behavior
         if ctx.legacy:
-            filepath = f"{
-                ctx.assetDir}/{ctx.song_name} - {self.variantName}_{inst:02}.fui"
+            filepath = f"{ctx.assetDir}/{ctx.song_name} - {self.variantName}_{inst:02}.fui"
             fileData = instrument.get_instrument_data(ctx, file=True)
 
             # overwrite previous files
@@ -255,8 +261,7 @@ class Chip:
         for i, wavetable in enumerate(wavetables):
             # asset file writing behavior
             if ctx.legacy:
-                filepath = f"{
-                    ctx.assetDir}/{ctx.song_name} - {self.NAME}_{i:02}.fuw"
+                filepath = f"{ctx.assetDir}/{ctx.song_name} - {self.NAME}_{i:02}.fuw"
                 ctx.debug.write(f"Wavetable: {i}\n")
                 fileData = wavetable.get_wavetable_data(file=True)
 
@@ -292,10 +297,8 @@ class Chip:
         ctx.debug.write("-=- Sample Info -=-\n")
         for i, sample in enumerate(self.samples):
             # don't care about legacy behavior here until samples are properly imported
-            filepath = f"{
-                ctx.assetDir}/{ctx.song_name} - {self.NAME}_{i:02}.wav"
-            ctx.debug.write(f"Sample {i}: {sample.name}, {
-                            len(sample.data)} bytes\n")
+            filepath = f"{ctx.assetDir}/{ctx.song_name} - {self.NAME}_{i:02}.wav"
+            ctx.debug.write(f"Sample {i}: {sample.name}, {len(sample.data)} bytes\n")
 
             if os.path.exists(filepath):
                 os.remove(filepath)
@@ -311,8 +314,8 @@ class Chip:
                             f"data {data:08b} (dual: {dual})\n")
 
     def reportUnknownRegister(self, register: int, data: int, ctx: ContextManager):
-        ctx.debug.write(f"unknown {self.variantName} register {
-            register:02X} (data written was {data:02X})")
+        ctx.debug.write(f"unknown {self.variantName} register "
+                        f"{register:02X} (data written was {data:02X})")
 
     def configureFromHeader(self, headers: bytes, ctx: ContextManager):
         # Chips needing header fields beyond the clock can override this.
@@ -362,13 +365,12 @@ class Chip:
         if generalName is None:
             generalName = self.NAME
         if ctx.legacy:
-            print(f"Warning: {variant} is a separate chip from {
-                  generalName} in Furnace!")
+            print(f"Warning: {variant} is a separate chip from "
+                  f"{generalName} in Furnace!")
 
     def addFlag(self, key: str, value: str, legacyFallbackMessage: str = ""):
         if legacyFallbackMessage == "":
-            legacyFallbackMessage = f"Set {key} to {
-                value} in the Chip Manager."
+            legacyFallbackMessage = f"Set {key} to {value} in the Chip Manager."
         self.flags[key] = Flag(value, legacyFallbackMessage)
 
     def setChipType(self, chipType: int, name: str = ""):
@@ -376,5 +378,6 @@ class Chip:
             name = f"option #{chipType}"
         else:
             self.variantName = name
-        self.addFlag("chipType", str(chipType), f"Set chip type to {name} (option #{
-                     chipType}) in the Chip Manager if the option exists (if not it's probably not audibly different anyway).")
+        self.addFlag("chipType", str(chipType),
+     f"Set chip type to {name} (option #{chipType}) in the Chip Manager if the option exists "
+     f"(if it doesn't exist, don't worry about it because it's probably not audibly different anyway).")

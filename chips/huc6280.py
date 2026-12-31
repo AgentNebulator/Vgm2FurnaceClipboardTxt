@@ -94,8 +94,8 @@ class HuC6280(Chip):
                 self.balance = data
                 if data != 0xFF:
                     self.reportOnce(0, "PCEGlobalBalance",
-                                    f"Warning: Furnace doesn't support {
-                        self.variantName} global balance settings other than the default 0xFF.", ctx)
+                                    f"Warning: Furnace doesn't support {self.variantName} "
+                                    f"global balance settings other than the default 0xFF.", ctx)
                 self.was_global_balance_set = True
             case 0x02:
                 # channel frequency (LSB)
