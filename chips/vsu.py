@@ -22,16 +22,21 @@ def noteShouldDeactivate(intervalControl: int, lastSamplePos: int, thisSamplePos
         return False
     if lastSamplePos == -1:  # active note
         return False
+    if (thisSamplePos - lastSamplePos) == 0:  # same sample
+        return False
 
-    # "VGMs run with a rate of 44100 samples per second. All sample values use this unit."
-    # "The [time] value plus 1 represents time in units of ≈ 3.84 ms (= 260.4 Hz)."
+    # VGM side: "VGMs run with a rate of 44100 samples per second."
+    # VSU side: "The value plus 1 represents time in units of ≈ 3.84 ms."
 
     # 1/44100 ~= 0.000022676 seconds per sample
     # 0.000022676 * 1000 ~= 0.022675737 ms per sample
     # 3.84 ms / 0.022675737 ms ~= 169.344 samples per time unit
 
     intervalTime = (intervalControl & 0b0001_1111) + 1
-    intervalSamples = int(intervalTime / 169.344)
+    intervalSamples = intervalTime * 169.344
+
+    # print("autotest", intervalTime, intervalSamples,
+    #       (thisSamplePos - lastSamplePos))
 
     return (thisSamplePos - lastSamplePos) > intervalSamples
 
@@ -146,6 +151,9 @@ class VSU(Chip):
                                 self.lastNoteSamplePos[ch] = -1
                             self.lastNote[ch] = None
 
+                        if bit(newControl, 5):
+                            ctx.debug.write("Auto mode enabled.\n")
+
                         self.intervalControl[ch] = newControl
 
                     case 0x1:  # panning
@@ -234,7 +242,7 @@ class VSU(Chip):
                 self.writeNoteOff(ch, ctx)
                 self.lastNoteSamplePos[ch] = -1
 
-                # Print the modwave out
+        # Print the modwave out
         if self.modWavePending:
             self.modWavePending = False
             # index 5, after the five wave tables
