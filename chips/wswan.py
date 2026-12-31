@@ -1,6 +1,6 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
-from chips.base import Chip
+from chips.base import Chip, PCM_REFERENCE_NOTE
 from furnacefiles import Wavetable, SampleInstrument
 from furnacehelper import hzToNoteName
 
@@ -31,9 +31,6 @@ def voiceLevels(data: int) -> tuple[int, int]:
         else:
             levels.append(0x0)
     return levels[0], levels[1]
-
-
-PCM_REFERENCE_NOTE = "C-4"  # Verified against Furnace VGM export
 
 # one chip's wave RAM.
 WaveBank = dict[int, list[list[int]]]

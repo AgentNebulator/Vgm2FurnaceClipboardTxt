@@ -1,7 +1,9 @@
 from __future__ import annotations
+
+import statistics
 from typing import TYPE_CHECKING
-from chips.base import Chip, bit
-from furnacefiles import Wavetable
+from chips.base import Chip, bit, PCM_REFERENCE_NOTE
+from furnacefiles import Wavetable, Instrument, SampleInstrument
 from furnacehelper import NOTE_NAMES, hzToNoteName
 
 if TYPE_CHECKING:
@@ -39,14 +41,40 @@ class Channel:
         self.waveform = [0] * 32
         self.index = 0
         self.noiseControl = 0
-        self.tick = 0
 
+        # general helper variables
         self.pendingNote = False
+        self.pendingNoteOff = False
         self.lastNote = None
-
         self.legatoOn = False  # what we last told Furnace
         self.keyedOnThisRow = False  # whether this row's note is a real attack
 
+        # dda helper variables, for converting to samples
+        self.ddaValues: list[int] = []          # the dda write burst being accumulated, raw 5-bit
+        self.ddaStartLine = None                # line the burst began on
+        self.ddaLastWrite: int | None = None    # ctx.samplePosition of the previous write
+        self.ddaGaps: list[int] = []            # for deriving the rate
+        self.ddaBursts: list[tuple] = []        # closed bursts: (line, values)
+
+    def closeDDABurst(self):
+        if not self.ddaValues:
+            # nothing to close
+            return
+        self.ddaBursts.append((self.ddaStartLine, tuple(self.ddaValues)))
+        self.ddaValues = []
+        self.ddaStartLine = None
+        self.ddaLastWrite = None
+
+class HuC6280Instrument(Instrument):
+    # Minimal DIV_INS_PCE instrument, just exists to cancel out PCM instruments
+
+    TYPE = 5  # DIV_INS_PCE
+
+    def features(self, ctx: ContextManager) -> list[tuple[bytes, bytearray]]:
+        return []
+
+
+DDA_GAP_SAMPLES = 735 # gap in writes before we consider it a separate sample
 
 class HuC6280(Chip):
     NAME = "HuC6280"
@@ -54,6 +82,7 @@ class HuC6280(Chip):
 
     VOLUME_ZERO_IS_NOTE_OFF = False # bit 7 of 0x04 is the real key-off
     WAVETABLE_OUTPUT = True
+    SAMPLE_OUTPUT = True
 
     CHIP_FURNACE_DEFAULT_EFFECTS = {"08FF", "1100"}  # center panning full volume, noise mode off
 
@@ -125,21 +154,25 @@ class HuC6280(Chip):
                 if bit(selectedChannel.control, 6) and bit(~data, 6):
                     selectedChannel.index = 0
                     # DDA rewind, bit going from 1 to 0
+                    selectedChannel.closeDDABurst()
+                    # it exited dda mode so that's the end of this "sample"
+
                 if bit(~selectedChannel.control, 7) and bit(data, 7):
                     # this is key on, bit going from 0 to 1
                     self.lastVolume[selectedChannel.ORDER] = None # re-emit on attack
                     selectedChannel.keyedOnThisRow = True
-                    selectedChannel.tick = selectedChannel.frequency
                     selectedChannel.lastNote = None
                     selectedChannel.pendingNote = True
                     self.writeEffect(selectedChannel.ORDER, 0x10, self.waveIndexFor(selectedChannel), ctx)
                 elif bit(selectedChannel.control, 7) and bit(~data, 7):
                     # this is key off, bit going from 1 to 0
+                    selectedChannel.closeDDABurst()
                     if not selectedChannel.pendingNote:
-                        self.writeNoteOff(selectedChannel.ORDER, ctx)
+                        selectedChannel.pendingNoteOff = True
                     selectedChannel.lastNote = None
 
                 selectedChannel.control = data
+
                 # Cache channel enable flag
                 self.enabled[dual] &= ~(1 << self.channelSelect[dual])
                 self.enabled[dual] |= bit(data, 7) << self.channelSelect[dual]
@@ -158,9 +191,26 @@ class HuC6280(Chip):
                             selectedChannel.index = (selectedChannel.index + 1) & 0x1F
                         # Don't need to actually emit the effect until we get a key on, it's safely stored.
                     case 0x40: # Direct D/A
-                        selectedChannel.dda = data & 0x1F
-                        # TODO: implement samples, we can totally do this now
-                        ctx.debug.write(f"Samples are currently unsupported, sorry! Do this part of the rip in your DAW.")
+                        if not bit(selectedChannel.control, 7):
+                            # channel is muted, DDA writes will not show up anywhere
+                            return
+
+                        dda = data & 0x1F
+                        if selectedChannel.ddaLastWrite is None:
+                            gap = None
+                        else:
+                            gap = ctx.samplePosition - selectedChannel.ddaLastWrite # how long since last
+
+                        if selectedChannel.ddaValues and gap is not None and gap > DDA_GAP_SAMPLES:
+                            selectedChannel.closeDDABurst()
+
+                        if not selectedChannel.ddaValues:
+                            selectedChannel.ddaStartLine = ctx.currentLine
+                        elif gap:
+                            selectedChannel.ddaGaps.append(gap)
+
+                        selectedChannel.ddaValues.append(dda)
+                        selectedChannel.ddaLastWrite = ctx.samplePosition
                     case _:
                         ctx.debug.write(f"WARNING: Unhandled path within {self.variantName} waveform handler (register {register:02X})")
             case 0x07:
@@ -230,6 +280,7 @@ class HuC6280(Chip):
     def flushRow(self, ctx: ContextManager):
         for channel in self.myChannels:
             self.writeLevels(channel, ctx)
+            wroteNote = False
             if channel.pendingNote:
                 noteName, detune = self.getNoteName(channel)
 
@@ -243,12 +294,40 @@ class HuC6280(Chip):
                         channel.legatoOn = wantLegato
                         self.writeEffect(channel.ORDER, 0xEA, int(wantLegato), ctx)
                     channel.lastNote = noteName
-                    self.writeNote(channel.ORDER, noteName, ctx)
+                    instrument = self.currentInstrument(
+                        channel.ORDER, HuC6280Instrument(), ctx)
+                    self.writeNote(channel.ORDER, noteName, ctx, instrument)
+                    wroteNote = True
+            if channel.pendingNoteOff and not wroteNote: # if we already wrote a note, let the note take precedence
+                self.writeNoteOff(channel.ORDER, ctx)
             channel.pendingNote = False
+            channel.pendingNoteOff = False
             channel.keyedOnThisRow = False
 
     def finishUp(self, ctx: ContextManager):
+
+       # collect samples
+        for channel in self.myChannels:
+            # in case a channel never left DDA mode before end of file,
+            # capture whatever DDA write was in progress
+            channel.closeDDABurst()
+            if not channel.ddaBursts:
+                continue
+                # No samples to write for the channel
+
+            rate = round(44100 / statistics.mean(channel.ddaGaps)) if channel.ddaGaps else 7350
+
+            for line, values in channel.ddaBursts:
+                index = self.currentSample((values, rate), bytes(v << 3 for v in values),
+                                           f"{self.variantName} dda ch{channel.ORDER}", rate)
+                self.WRITTEN_INSTRUMENTS[channel.ORDER] = False
+                instrument = self.currentInstrument(channel.ORDER, SampleInstrument(index), ctx)
+                self.writeNote(channel.ORDER, PCM_REFERENCE_NOTE, ctx, instrument, line=line)
+
+
+        # collect wavetables
         waves = [Wavetable(list(samples), 31, f"{self.variantName} wave {index:02}")
                  for samples, index in self.wavetables.items()]
         if waves:
             self.write_wavetable_files(waves, ctx)
+        self.write_sample_files(ctx)

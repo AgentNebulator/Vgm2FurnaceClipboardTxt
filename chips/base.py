@@ -47,6 +47,7 @@ BASE_NON_PERSISTENT_EFFECTS: set[str] = {
     "03",                    # portamento: technically continuous... but self-cancels on arrival
 }
 
+PCM_REFERENCE_NOTE = "C-4"  # Verified against Furnace VGM export
 
 class Chip:
     """Common interface for all the chip handlers."""
