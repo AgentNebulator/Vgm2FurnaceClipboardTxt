@@ -236,10 +236,12 @@ class ContextManager:
         for chip in self.chips.values():
             chip.flushRow(self)
 
-        if self.currentLine.isUnchanged():
-            self.debug.write("Line written (unchanged).\n")
+        lineNum = len(self.lines) + 1
+
+        if self.currentLine.isEmpty():
+            self.debug.write(f"Line {lineNum} written (empty).\n")
         else:
-            self.debug.write("Line written.\n")
+            self.debug.write(f"Line {lineNum} written.\n")
 
         if self.isFirstRow:
             self.stripDefaultEffects(self.currentLine)
