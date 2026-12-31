@@ -199,7 +199,7 @@ class YM2203(Chip):
 
             # mode set & timer control
             case 0x27:
-                # TODO: handle this... should be viable now
+                # TODO: handle CSM and ext 3rd channel mode... should be viable now
                 mode = (data & 0b1100_0000) >> 6
                 if mode == 0b10:
                     print(

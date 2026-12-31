@@ -76,7 +76,8 @@ class HuC6280(Chip):
         data = operands[1]
 
         dual = False
-        # TODO define dual
+        # TODO I don't think there are any actual dual-HuC games but worth defining it just in case
+        #  there's a custom VGM. It's probably not too hard to implement
 
         self.debugPrintCommand(register, data, dual, ctx)
         self.dualSanityCheck(register, dual)

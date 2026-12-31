@@ -42,9 +42,9 @@ def macroFeature(*blocks: bytearray) -> tuple[bytes, bytearray]:
 
 class Sample:
     def __init__(self, data: bytes, name: str, rate: int):
-        self.data = data
-        self.name = name
-        self.rate = rate
+        self.data: bytes = data
+        self.name: str = name
+        self.rate: int = rate
 
     def get_sample_data(self) -> bytes:
         buffer = io.BytesIO()
