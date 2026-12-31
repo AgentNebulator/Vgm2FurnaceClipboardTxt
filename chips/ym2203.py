@@ -41,7 +41,8 @@ INSTRUMENT_EFFECT_THRESHOLD = 2
 class OPNInstrument(Instrument):
     TYPE = 1  # FM
 
-    def __init__(self):
+    def __init__(self, order: int):
+        self.ORDER = order # just keeps track of which patch this is for display purposes
         self.detune = [0, 0, 0, 0]
         self.multiplier = [0, 0, 0, 0]
         self.total_level = [0, 0, 0, 0]
@@ -55,6 +56,8 @@ class OPNInstrument(Instrument):
 
         self.feedback = 0
         self.algorithm = 0
+
+    def displayName(self): return f"OPN {self.ORDER}"
 
     def features(self, ctx: ContextManager) -> list[tuple[bytes, bytearray]]:
         # SOURCE: https://github.com/tildearrow/furnace/blob/master/papers/newIns.md
@@ -162,7 +165,7 @@ class YM2203(Chip):
 
         self.fm_channels = [0, 1, 2] + ([6, 7, 8] if self.DUAL else [])
         self.fm_instruments: list[OPNInstrument] = [
-            OPNInstrument() for _ in range(self.CHANNELS)]
+            OPNInstrument(i) for i in range(self.CHANNELS)]
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         register = operands[0]

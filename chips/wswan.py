@@ -285,7 +285,7 @@ class WSwan(Chip):
         # currentInstrument that otherwise pins the channel to its first one.
         self.WRITTEN_INSTRUMENTS[1] = False
         instrument = self.currentInstrument(
-            1, SampleInstrument(self.pcmIndex), ctx)
+            1, SampleInstrument(self.pcmIndex, "WonderSwan Sample"), ctx)
 
         row = self.pcmNoteRow
         self.writeNote(1, PCM_REFERENCE_NOTE, ctx, instrument,

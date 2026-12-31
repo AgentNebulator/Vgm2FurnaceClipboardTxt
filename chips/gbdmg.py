@@ -19,6 +19,8 @@ class GBInstrument(Instrument):
 
     TYPE = 2  # Game Boy
 
+    def displayName(self): return "Default Game Boy"
+
     # Just sets software envelope on
 
     def features(self, ctx: ContextManager) -> list[tuple[bytes, bytearray]]:

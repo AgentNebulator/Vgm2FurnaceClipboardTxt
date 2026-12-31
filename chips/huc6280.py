@@ -70,6 +70,8 @@ class HuC6280Instrument(Instrument):
 
     TYPE = 5  # DIV_INS_PCE
 
+    def displayName(self): return "Default PC Engine PSG"
+
     def features(self, ctx: ContextManager) -> list[tuple[bytes, bytearray]]:
         return []
 
@@ -316,12 +318,14 @@ class HuC6280(Chip):
                 # No samples to write for the channel
 
             rate = round(44100 / statistics.mean(channel.ddaGaps)) if channel.ddaGaps else 7350
+            rootOf = optimizeRepeatedBursts({values for _, values in channel.ddaBursts}, ctx, self.variantName)
 
             for line, values in channel.ddaBursts:
-                index = self.currentSample((values, rate), bytes(v << 3 for v in values),
+                root = rootOf[values]   # optimized single root sample
+                index = self.currentSample((root, rate), bytes(v << 3 for v in root),
                                            f"{self.variantName} dda ch{channel.ORDER}", rate)
                 self.WRITTEN_INSTRUMENTS[channel.ORDER] = False
-                instrument = self.currentInstrument(channel.ORDER, SampleInstrument(index), ctx)
+                instrument = self.currentInstrument(channel.ORDER, SampleInstrument(index, "PC Engine Sample"), ctx)
                 self.writeNote(channel.ORDER, PCM_REFERENCE_NOTE, ctx, instrument, line=line)
 
 
@@ -331,3 +335,31 @@ class HuC6280(Chip):
         if waves:
             self.write_wavetable_files(waves, ctx)
         self.write_sample_files(ctx)
+
+
+def optimizeRepeatedBursts(bursts: set[tuple[int, ...]],
+                           ctx: ContextManager,
+                           label: str = "") -> dict[tuple[int, ...], tuple[int, ...]]:
+    # Map each DDA burst to the longest burst it is a strict prefix of.
+    # This is useful cuz a shorter burst is the same hit but cut off earlier,
+    # so it can share the longer one's sample.
+
+    burstsByLength = sorted(bursts, key=len)
+    rootOf: dict[tuple[int, ...], tuple[int, ...]] = {}
+    for i, shorter in enumerate(burstsByLength):
+        root = shorter
+        for longer in burstsByLength[i + 1:]:
+            if len(longer) > len(shorter) and longer[:len(shorter)] == shorter:
+                root = longer  # keep scanning; the list is length-sorted
+                # always eventually lands on the largest root
+        rootOf[shorter] = root
+
+    roots = set(rootOf.values())
+    before = sum(len(b) for b in bursts)
+    after = sum(len(b) for b in roots)
+    ctx.debug.write(
+        f"{label} optimization: {len(bursts)} distinct bursts -> {len(roots)} samples, "
+        f"{before:,} -> {after:,} bytes "
+        f"({100 * (before - after) / before:.0f}% saved)\n" if before else
+        f"{label} optimization: nothing to merge\n")
+    return rootOf

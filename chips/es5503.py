@@ -58,6 +58,8 @@ class ES5503Instrument(SampleInstrument):
     SONG_MAGIC = b"IN2B"
     VERSION = 216   # Furnace B's DIV_ENGINE_VERSION
 
+    def displayName(self): return f"ES5503 sample {self.sampleIndex:02}, mode {self.oscMode}"
+
     def __init__(self, sampleIndex: int, oscMode: int):
         super().__init__(sampleIndex)
         self.oscMode = oscMode
