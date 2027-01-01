@@ -494,7 +494,8 @@ def getIntOfNoteName(name: str) -> int:
     elif name == "REL":
         return 182
 
-    # note below C-0, not supported at the minute
+    # note below C-0
+    # TODO not supported yet
     if name[0].islower():
         return NOTE_OFFSET
 
