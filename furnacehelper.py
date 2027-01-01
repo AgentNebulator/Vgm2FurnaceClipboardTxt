@@ -30,6 +30,7 @@ BLANK_INSTRUMENT = ".."
 BLANK_VOLUME = ".."
 BLANK_EFFECT = "...."
 
+
 class Cell(StrEnum):
     """Which field to write"""
     NOTE = auto()
@@ -288,7 +289,7 @@ class FurnaceLine:
     def debugString(self) -> str:
         return self.getFullString(self.effectCounts())
 
-    def isUnchanged(self) -> bool:
+    def isEmpty(self) -> bool:
         return all(channel.isBlank() for channel in self.channels)
 
     def effectCounts(self) -> list[int]:
