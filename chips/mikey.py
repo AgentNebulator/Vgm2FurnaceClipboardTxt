@@ -18,6 +18,8 @@ class MikeyInstrument(Instrument):
 
     TYPE = 23  # Lynx
 
+    def displayName(self): return f"Mikey duty {self.duty}"
+
     def __init__(self, duty: int = 0):
         self.duty = duty
 

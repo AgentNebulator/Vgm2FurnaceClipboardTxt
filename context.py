@@ -16,9 +16,30 @@ except ImportError:
 class ContextManager:
     def __init__(
         self,
-        inputPath: str, outputPath: str, debugPath: str, furFilePath: str,
-        assetDir: str, isPal: bool, isLegacy: bool
+        inputPath: str, outputPath: str, debugOn: bool, isPal: bool, isLegacy: bool
     ):
+
+        # the chips will handle this
+        self.assetDir: str = outputPath + "_assets"
+        debugPath: str = (outputPath + "_debug.txt") if debugOn else ""
+        clipboardPath: str = outputPath + ".txt"
+        self.furFilePath: str = outputPath + ".fur"
+
+        if not os.path.isfile(inputPath):
+            raise SystemExit(f"ERROR: input file not found: {inputPath}")
+
+        for label, outputPath in (
+                ("asset directory", self.assetDir),
+                ("fur file", self.furFilePath),
+                ("debug log", debugPath),
+                ("clipboard text", clipboardPath),
+        ):
+            if outputPath and os.path.exists(outputPath) and os.path.samefile(outputPath, inputPath):
+                raise SystemExit(
+                    f"ERROR: the {label} path ({outputPath}) is the input file"
+                    f" and would overwrite it!"
+                )
+
         self.song_name = os.path.splitext(os.path.split(inputPath)[1])[0]
 
         with open(inputPath, "rb") as probe:
@@ -54,15 +75,13 @@ class ContextManager:
         # void clipboard output if not legacy mode
         # (there shouldn't be writes to it anyway)
         self.clipboardOutput: TextIO = open(
-            outputPath, "w") if isLegacy else open(os.devnull, "w")
+            clipboardPath, "w") if isLegacy else open(os.devnull, "w")
+
         self.debug: TextIO = open(
             debugPath, "w") if debugPath else open(os.devnull, "w")
 
-        # the chips will handle this
-        self.assetDir: str = assetDir
 
         # other output configuration
-        self.furFilePath: str = furFilePath
         self.pal: bool = isPal
         self.legacy: bool = isLegacy
 
@@ -127,8 +146,8 @@ class ContextManager:
             if kindsOfFileOutput and self.legacy:
                 print(f"{chip.variantName} {' and '.join(kindsOfFileOutput)} may need to be generated. "
                       "Load them into your Furnace file by filename order when you make the rip.")
-                if not os.path.exists(assetDir):
-                    os.mkdir(assetDir)
+                if not os.path.exists(self.assetDir):
+                    os.mkdir(self.assetDir)
 
         self.samplePosition = 0
         self.totalSamples = int.from_bytes(self.headers[0x18:0x1C], "little")
@@ -194,9 +213,8 @@ class ContextManager:
             self.debug.write(f"WARNING: Overwrote {cell}: "
                              f"{oldValue.string} with {value.string}!\n")
 
-        self.debug.write(line.debugString() + "\n")
-
         line.set(index, cell, value)
+        self.debug.write(line.debugString() + "\n")
 
     @property
     def isFirstRow(self) -> bool:

@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 # https://ia600509.us.archive.org/20/items/General_Instrument_AY-3-8910/General_Instrument_AY-3-8910.pdf
 
 
-def ssgHz(period, clock, divider=32):
+def ssgHz(period, clock, divider=16):
     return 0 if period < 1 else clock / (divider * period)
 
 
@@ -24,7 +24,8 @@ def fmHz(fnum: int, _block: int, clock: int) -> float:
     # extremely scary that the block is not necessary at all
     # tested with a VGM exported from furnace, containing every note
     # all of them were correct
-    return fnum * (clock / 144) / (2 ** 20)
+    # adjusted math to match furnacehelper octave change from a while ago
+    return fnum * (clock / 144) / (2 ** 19)
 
 
 # internal order differs from expected order
@@ -41,7 +42,8 @@ INSTRUMENT_EFFECT_THRESHOLD = 2
 class OPNInstrument(Instrument):
     TYPE = 1  # FM
 
-    def __init__(self):
+    def __init__(self, order: int):
+        self.ORDER = order # just keeps track of which patch this is for display purposes
         self.detune = [0, 0, 0, 0]
         self.multiplier = [0, 0, 0, 0]
         self.total_level = [0, 0, 0, 0]
@@ -55,6 +57,8 @@ class OPNInstrument(Instrument):
 
         self.feedback = 0
         self.algorithm = 0
+
+    def displayName(self): return f"OPN {self.ORDER}"
 
     def features(self, ctx: ContextManager) -> list[tuple[bytes, bytearray]]:
         # SOURCE: https://github.com/tildearrow/furnace/blob/master/papers/newIns.md
@@ -162,7 +166,7 @@ class YM2203(Chip):
 
         self.fm_channels = [0, 1, 2] + ([6, 7, 8] if self.DUAL else [])
         self.fm_instruments: list[OPNInstrument] = [
-            OPNInstrument() for _ in range(self.CHANNELS)]
+            OPNInstrument(i) for i in range(self.CHANNELS)]
 
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         register = operands[0]
@@ -199,7 +203,7 @@ class YM2203(Chip):
 
             # mode set & timer control
             case 0x27:
-                # TODO: handle this... should be viable now
+                # TODO: handle CSM and ext 3rd channel mode... should be viable now
                 mode = (data & 0b1100_0000) >> 6
                 if mode == 0b10:
                     print(

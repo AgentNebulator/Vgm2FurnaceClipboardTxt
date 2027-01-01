@@ -42,9 +42,9 @@ def macroFeature(*blocks: bytearray) -> tuple[bytes, bytearray]:
 
 class Sample:
     def __init__(self, data: bytes, name: str, rate: int):
-        self.data = data
-        self.name = name
-        self.rate = rate
+        self.data: bytes = data
+        self.name: str = name
+        self.rate: int = rate
 
     def get_sample_data(self) -> bytes:
         buffer = io.BytesIO()
@@ -56,6 +56,7 @@ class Sample:
             wfile.writeframes(self.data)
         return buffer.getvalue()
 
+# INSTRUMENT FEATURES
 
 def sampleFeature(sampleIndex: int) -> tuple[bytes, bytearray]:
     payload = bytearray()
@@ -65,6 +66,8 @@ def sampleFeature(sampleIndex: int) -> tuple[bytes, bytearray]:
     payload += bytes([0])
     return b"SM", payload
 
+def nameFeature(name: str) -> tuple[bytes, bytearray]:
+    return b"NA", bytearray(name.encode("utf-8") + b"\x00")
 
 # WAVETABLES
 
@@ -107,6 +110,11 @@ class Instrument:
     SONG_MAGIC: bytes = b"INS2"
     VERSION: int = DIV_INSTRUMENT_VERSION
 
+    def displayName(self) -> str:
+        """Name shown in Furnace's instrument list. Derive it only from fields
+        that are already in key(), so it can never fragment the dedupe."""
+        return ""
+
     def features(self, ctx: ContextManager) -> list[tuple[bytes, bytearray]]:
         """Each feature block as (2-char code, payload)."""
         raise NotImplementedError(
@@ -122,9 +130,14 @@ class Instrument:
     def get_instrument_data(self, ctx: ContextManager, file: bool = True) -> bytearray:
         # SOURCE: https://github.com/tildearrow/furnace/blob/master/papers/newIns.md
 
+        blocks = self.features(ctx)
+        name = self.displayName()
+        if name:
+            blocks = [nameFeature(name)] + blocks  # Furnace writes NA first
+
         # get this first so we can accurately record the size field
         featuralData = bytearray()
-        for code, payload in self.features(ctx):
+        for code, payload in blocks:
             featuralData += code
             featuralData += len(payload).to_bytes(2, "little")
             featuralData += payload
@@ -146,8 +159,11 @@ class Instrument:
 class SampleInstrument(Instrument):
     TYPE = 4   # DIV_INS_AMIGA — Furnace's "Generic Sample"
 
-    def __init__(self, sampleIndex: int):
+    def __init__(self, sampleIndex: int, chipName: str = "Sample"):
         self.sampleIndex = sampleIndex
+        self.chipName = chipName
+
+    def displayName(self): return f"{self.chipName} {self.sampleIndex:02}"
 
     def features(self, ctx) -> list[tuple[bytes, bytearray]]:
         return [sampleFeature(self.sampleIndex)]

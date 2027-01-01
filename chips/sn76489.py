@@ -20,6 +20,9 @@ class SN76489(Chip):
 
     CHIP_FURNACE_DEFAULT_EFFECTS = {"08FF", "2011"}
 
+    # 20xy retriggers the noise LFSR, so repeats matter!
+    CHIP_NON_PERSISTENT_EFFECTS = {"20"}
+
     def __init__(self, clockSpeed: int, dualChip: bool):
         super().__init__(clockSpeed, dualChip, 4)
 
@@ -38,6 +41,7 @@ class SN76489(Chip):
 
         # helpers
         self.lastNote: list[str | None] = [None] * self.CHANNELS
+        self.noiseCtlWritten: list[bool] = [True] * self.CHIP_COUNT
 
     def psgHz(self, period):
         # period must be greater than 0
@@ -71,86 +75,24 @@ class SN76489(Chip):
         self.dualSanityCheck(register, dual)
 
         match register:
-            case 0 | 2 | 4: # tone 0/1/2 frequency
+            case 0 | 2 | 4: # tone 0 / 1 / 2 frequency
                 if (data & 0x80) == 0:
                     self.m_register[register+base] = (self.m_register[register+base] & 0x0f) | ((data & 0x3f) << 4)
                 # don't care about m_period branches
 
-            case 1 | 3 | 5 | 7: # tone 0/1/2 volume, noise volume
+            case 1 | 3 | 5 | 7: # tone 0 / 1 / 2 volume, noise 3 volume
                 if (data & 0x80) == 0:
                     self.m_register[register+base] = (self.m_register[register+base] & 0x3f0) | (data & 0x0f)
 
             case 6: # noise frequency and mode
-                if (data & 0x80) == 0:
+                self.noiseCtlWritten[int(dual)] = True
+                
+                if (data & 0x80) == 0: # malformed case
                     self.reportOnce(3, "67",f"sn76496_base_device: write to reg 6 with bit 7 clear; data was {self.m_register[6+base]:3X}x, new write is {data:2X}!\n", ctx)
                     self.m_register[register+base] = (self.m_register[register+base] & 0x3f0) | (data & 0x0f)
                 # N/512,N/1024,N/2048,Tone #3 output removed
             case _:
                 self.reportUnknownRegister(register, data, ctx)
-
-    def configureFromHeader(self, headers: bytes, ctx: ContextManager):
-
-        clock = int.from_bytes(headers[0x0C:0x10], "little")
-        feedback = int.from_bytes(headers[0x28:0x2A], "little")  # 0x28: SN76489 feedback (16 bits)
-        width = headers[0x2A]
-        flags = headers[0x2B]   # 0x2B: SN76489 Flags (8 bits)
-
-        # "For version 1.01 and earlier files, the feedback pattern should be
-        #  assumed to be 0x0009" / "...the shift register width should be
-        #  assumed to be 16". Zero also means the field was simply omitted.
-        if not feedback:
-            feedback = 0x0009
-        if not width:
-            width = 0x10
-
-
-        self.m_sega_style_psg   = not bit(flags,0)  # "bit 0: frequency 0 is 0x400"
-        self.m_stereo           = not(bit(flags,2)) # "bit 2 stereo on/off (on when bit clear)"
-        # "bit 3: /8 Clock Divider on/off (on when bit clear)"
-        if bool(bit(flags,3)):
-            self.toneDivider = 8
-            self.noiseDivider = 7.5
-        else:
-            self.toneDivider = 64
-
-        # "bit 4: XNOR noise feedback (used by NCR8496)"
-        self.m_ncr_style_psg = bool(bit(flags,4))
-
-        assert not clock & 0x80000000
-
-        match width:
-            case 0x0F:  # 15-bit LFSR, feedback mask 0x4000
-                if bit(flags, 3):
-                    self.setChipType(8, "SN94624")
-                else:
-                    self.setChipType(1, "SN76489")
-
-            case 0x10:  # 16-bit LFSR, feedback mask 0x8000
-                if feedback == 0x0009:
-                    if self.m_stereo:
-                        self.setChipType(3, "Game Gear")
-                    else:
-                        self.setChipType(0, "Sega VDP")
-                elif feedback == 0x0022:
-                    # "if Tandy noise mode enabled" -> bit 1 splits the two
-                    if self.m_ncr_style_psg and not bit(flags, 1):
-                        self.setChipType(7, "PSSJ-3")
-                    else:
-                        self.setChipType(6, "NCR8496")
-                else:
-                    print(f"{self.NAME}: unrecognised 16-bit feedback pattern "
-                          f"{feedback:#06x}; assuming {self.variantName}.")
-
-            case 0x11:  # 17-bit LFSR, feedback mask 0x10000
-                if bit(flags, 3):
-                    self.setChipType(9, "SN76494")
-                else:
-                    # SN76496 is "identical in operation to the SN76489A"
-                    self.setChipType(4, "SN76489A")
-
-            case _:
-                print(f"{self.NAME}: unrecognised shift register width {width}; "
-                      f"assuming {self.variantName}.")
 
     def channelAttenuation(self, localChannel: int, regOffset: int) -> int:
         whichChip = regOffset // 8
@@ -174,9 +116,10 @@ class SN76489(Chip):
 
         noteName = None
         if rate == 3:
-            # use channel 2's period times two
-            chainP = self.tonePeriod(2, regOffset)
-            period = chainP * 2 if chainP else None
+            # use channel 2's period
+            chainPeriod = self.tonePeriod(2, regOffset)
+            # in MAME this would be chainPeriod * 2, but Furnace just writes it 1:1.
+            period = chainPeriod if chainPeriod else None
         else:
             period = None
             noteName = FIXED_NOISE_NOTES[rate]
@@ -206,7 +149,9 @@ class SN76489(Chip):
                 period = self.tonePeriod(localChannel, regOffset)
             else:  # noise
                 period, noteName, xy = self.noiseSettings(localChannel, regOffset)
-                self.writeEffect(channel, 0x20, xy, ctx)
+                if self.noiseCtlWritten[whichChip]:
+                    self.writeEffect(channel, 0x20, xy, ctx)
+                    self.noiseCtlWritten[whichChip] = False
 
             if period:
                 hz = self.psgHz(period) if localChannel < 3 else self.noiseHz(period)
@@ -224,6 +169,89 @@ class SN76489(Chip):
                 left, right = self.panning(localChannel, whichChip)
                 self.writeEffect(channel, 0x08, (left << 4) | right, ctx)
 
+
+    def configureFromHeader(self, headers: bytes, ctx: ContextManager):
+        # Figure out what type of SN7 this is
+        clock = int.from_bytes(headers[0x0C:0x10], "little")
+        feedback = int.from_bytes(headers[0x28:0x2A], "little")  # 0x28: SN76489 feedback (16 bits)
+        width = headers[0x2A]
+        flags = headers[0x2B]   # 0x2B: SN76489 Flags (8 bits)
+
+        # "For version 1.01 and earlier files, the feedback pattern should be
+        #  assumed to be 0x0009" / "...the shift register width should be
+        #  assumed to be 16". Zero also means the field was simply omitted.
+        if not feedback:
+            feedback = 0x0009
+        if not width:
+            width = 0x10
+
+
+        self.m_sega_style_psg   = not bit(flags,0)  # "bit 0: frequency 0 is 0x400"
+
+        if self.m_sega_style_psg:
+            # MAME sn76496.cpp:242
+            # power on with volume reg at 0xF (silent)
+            # volume register at 0xF, i.e. silent, not at full volume
+            for c in range(self.CHIP_COUNT):
+                for localCh in range(4):
+                    self.m_register[c * 8 + localCh * 2 + 1] = 0xF
+            for chip in range(self.CHIP_COUNT):
+                # Sega VDP PSG defaults to selected period reg for 2nd channel
+                self.m_last_register[chip] = 3
+
+        self.m_stereo           = not(bit(flags,2)) # "bit 2 stereo on/off (on when bit clear)"
+        # "bit 3: /8 Clock Divider on/off (on when bit clear)"
+        if bool(bit(flags,3)):
+            self.toneDivider = 8
+            self.noiseDivider = 7.5
+        else:
+            self.toneDivider = 64
+
+        # "bit 4: XNOR noise feedback (used by NCR8496)"
+        self.m_ncr_style_psg = bool(bit(flags,4))
+
+        if not self.m_ncr_style_psg:
+            # Unless we do this, the custom noise will sound horrible and incorrect
+            self.addFlag("noPhaseReset", "true",
+                         "Tick \"Disable noise period change phase reset\" in the Chip Manager.")
+
+        assert not clock & 0x80000000
+
+        match width:
+            case 0x0F:  # 15-bit LFSR, feedback mask 0x4000
+                if bit(flags, 3):
+                    self.setChipType(8, "SN94624")
+                else:
+                    self.setChipType(1, "SN76489")
+
+            case 0x10:  # 16-bit LFSR, feedback mask 0x8000
+                if feedback == 0x0009:
+                    self.noiseDivider = 64
+                    if self.m_stereo:
+                        self.setChipType(3, "Game Gear")
+                    else:
+                        self.setChipType(0, "Sega VDP")
+                elif feedback == 0x0022:
+                    # "if Tandy noise mode enabled" -> bit 1 splits the two
+                    if self.m_ncr_style_psg and not bit(flags, 1):
+                        self.setChipType(7, "PSSJ-3")
+                    else:
+                        self.setChipType(6, "NCR8496")
+                else:
+                    print(f"{self.NAME}: unrecognised 16-bit feedback pattern "
+                          f"{feedback:#06x}; assuming {self.variantName}.")
+
+            case 0x11:  # 17-bit LFSR, feedback mask 0x10000
+                if bit(flags, 3):
+                    self.setChipType(9, "SN76494")
+                else:
+                    # SN76496 is "identical in operation to the SN76489A"
+                    self.setChipType(4, "SN76489A")
+
+            case _:
+                print(f"{self.NAME}: unrecognised shift register width {width}; "
+                      f"assuming {self.variantName}.")
+
 class T6W28(SN76489):
     NAME = "T6W28"
     CHIP_FURNACE_DEFAULT_EFFECTS = {"08FF", "2001"} # slightly different default noise mode default
@@ -234,7 +262,7 @@ class T6W28(SN76489):
 
         # Chip state
         self.m_register = [0] * 16  # two banks of 8, not two chips
-        self.m_last_register = [-1] * 2  # one latch per bank
+        self.m_last_register = [0] * 2  # one latch per bank
 
         # Configuration
         self.variantName = self.NAME

@@ -19,6 +19,8 @@ class GBInstrument(Instrument):
 
     TYPE = 2  # Game Boy
 
+    def displayName(self): return "Default Game Boy"
+
     # Just sets software envelope on
 
     def features(self, ctx: ContextManager) -> list[tuple[bytes, bytearray]]:
@@ -198,7 +200,7 @@ class GBDMG(Chip):
         return (highPeriod << 8) | AUDXLOW  # concatenate the low to the high
 
     def hz(self, period) -> float: # for the tonal channels
-        return self.CLOCK_SPEED / (32 * (2048 - period))
+        return self.CLOCK_SPEED / (16 * (2048 - period))
 
     def noiseNote(self, whichChip) -> str:
         # remove bit 3 which is LFSR width
@@ -316,7 +318,7 @@ class GBDMG(Chip):
 
     def finishUp(self, ctx: ContextManager):
         print("WARNING: The Game Boy noise is written in raw frequency notes, which you will need a developer Furnace "
-              "build for. Also you may need to export to VGM then render that in foobar2000 to be accurate."
+              "build for. Also you may need to export to VGM then render that in foobar2000 to be accurate. "
               "Use your ears!")
         if not self.waves:
             # Wave RAM loaded but the channel never switched on. Some Super Mario Land
