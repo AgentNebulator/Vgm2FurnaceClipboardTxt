@@ -12,6 +12,7 @@ VSU_FURNACE_CLOCK = 5_000_000   # see Furnace source code vb.cpp:638, it's hardc
 
 
 def freqToNote(F) -> tuple[str, int]:
+    # the last channel is intentionally not a special case, which matches Furnace but not Mednafen (vsu.c:170-173)
     period = 2048 - F
     base = VSU_FURNACE_CLOCK / (16 * period)
     return hzToNoteName(base)
@@ -34,9 +35,6 @@ def noteShouldDeactivate(intervalControl: int, lastSamplePos: int, thisSamplePos
 
     intervalTime = (intervalControl & 0b0001_1111) + 1
     intervalSamples = intervalTime * 169.344
-
-    # print("autotest", intervalTime, intervalSamples,
-    #       (thisSamplePos - lastSamplePos))
 
     return (thisSamplePos - lastSamplePos) > intervalSamples
 
@@ -64,16 +62,14 @@ class VSU(Chip):
         self.sweepControl: int = 0
         self.modData: list[int] = [0] * 32
 
-        # TODO: properly implement interval control. i lowkey dont understand how it works.
-        #  some other things are buggy in the output sorry i can't tell why
-
         # sloppily pasted in from HuC, unsure if all necessary
         self.pendingNote: list[bool] = [False] * self.CHANNELS
+        self.pendingNoteOff: list[bool] = [False] * self.CHANNELS
         self.lastNote: list[str | None] = [None] * self.CHANNELS
         self.legatoOn: list[bool] = [False] * self.CHANNELS
         self.keyedOnThisRow: list[bool] = [False] * self.CHANNELS
 
-        self.lastNoteSamplePos: list[int] = [-1] * self.CHANNELS
+        self.lastNoteSamplePos: list[int] = [-1] * self.CHANNELS # covers interval counting
 
         self.modWavePending = False
 
@@ -98,12 +94,12 @@ class VSU(Chip):
         V = data
 
         ctx.debug.write(f"A: {hex(A)}, \n")
-        ctx.debug.write(f"reg: {hex(((A >> 2) & 0xF))} \n")
 
         if A > 0x7FF:
             ctx.debug.write(
                 f"VSU write outside the 2 KiB window: word {register & 0x7FFF:04X}\n")
         A &= 0x7FF  # the chip only decodes 11 address bits, so higher writes mirror
+        ctx.debug.write(f"reg: {hex(((A >> 2) & 0xF))} \n")
 
         # https://github.com/vgmrips/vgmplay-legacy/blob/master/VGMPlay/chips/vsu.c
         # Removed variables that only exist to do stuff that Furnace does for us:
@@ -124,7 +120,7 @@ class VSU(Chip):
                     ctx.debug.write("all channels off\n")
                     for i in range(self.CHANNELS):
                         if bit(self.intervalControl[i], 7):
-                            self.writeNoteOff(i, ctx)
+                            self.pendingNoteOff[i] = True
                             self.lastNote[i] = None
                             self.lastNoteSamplePos[i] = -1
                         self.intervalControl[i] &= ~0x80
@@ -141,13 +137,16 @@ class VSU(Chip):
                             f"interval controls: {oldControl} {newControl}\n")
 
                         # bit 7 (top bit) specifies whether sound output is on
-                        if not bit(oldControl, 7) and bit(newControl, 7):  # off to on
+                        if bit(newControl, 7):
+                            # hardware actually doesnt check that its off to on
+                            # its literally just any write with it on
                             self.lastNote[ch] = None
                             self.pendingNote[ch] = True
                             self.keyedOnThisRow[ch] = True
+                            self.lastNoteSamplePos[ch] = ctx.samplePosition
                         elif bit(oldControl, 7) and not bit(newControl, 7):  # on to off
                             if not self.pendingNote[ch]:
-                                self.writeNoteOff(ch, ctx)
+                                self.pendingNoteOff[ch] = True
                                 self.lastNoteSamplePos[ch] = -1
                             self.lastNote[ch] = None
 
@@ -202,7 +201,7 @@ class VSU(Chip):
 
                     case 0x7:  # sweep
                         ctx.debug.write("sweep\n")
-                        if ch == 4:  # only the last channel has sweep
+                        if ch == 4:  # only the fifth channel has sweep
                             self.sweepControl = V
                             self.updateSweepMod(ctx)
                     case _:
@@ -217,6 +216,18 @@ class VSU(Chip):
         ctx.debug.write("freqs "+str(self.frequency)+"\n")
 
         for ch in range(self.CHANNELS):
+            # interval control auto mode - resolve chip's state
+            if noteShouldDeactivate(
+                    self.intervalControl[ch],
+                    self.lastNoteSamplePos[ch],
+                    ctx.samplePosition
+            ):
+                self.writeNoteOff(ch, ctx)
+                # hardware clears the enable bit (src: Mednafen vsu.c:381)
+                self.intervalControl[ch] &= ~0x80
+                self.lastNote[ch] = None
+                self.lastNoteSamplePos[ch] = -1
+
             if self.pendingNote[ch] and bit(self.intervalControl[ch], 7):
                 noteName, detune = freqToNote(self.frequency[ch])
                 # decide the note before touching legato, so EAxx isn't spent
@@ -228,21 +239,16 @@ class VSU(Chip):
                         self.legatoOn[ch] = wantLegato
                         # self.writeEffect(ch, 0xEA, int(wantLegato), ctx) this breaks stuff i think i did it wrong
                     self.lastNote[ch] = noteName
-                    self.lastNoteSamplePos[ch] = ctx.samplePosition
                     self.writeNote(ch, noteName, ctx)
+            elif self.pendingNoteOff[ch]:
+                self.writeNoteOff(ch, ctx)
             self.pendingNote[ch] = False
+            self.pendingNoteOff[ch] = False
             self.keyedOnThisRow[ch] = False
 
-            # interval control auto mode
-            if noteShouldDeactivate(
-                self.intervalControl[ch],
-                self.lastNoteSamplePos[ch],
-                ctx.samplePosition
-            ):
-                self.writeNoteOff(ch, ctx)
-                self.lastNoteSamplePos[ch] = -1
 
-        # Print the modwave out
+
+        # Print the modwave as an effect
         if self.modWavePending:
             self.modWavePending = False
             # index 5, after the five wave tables
