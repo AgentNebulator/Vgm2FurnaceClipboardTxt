@@ -84,9 +84,6 @@ class WSwan(Chip):
         self.pcmEnd: int = 0
         self.pcmNoteRow = 0
 
-        # to inform the user one time only
-        self.usedHyperVoice = False
-
     def parse_command(self, cmd: int, operands: list[int], ctx: ContextManager):
         if cmd == 0xBC:  # write to registers
             register = operands[0]
@@ -133,12 +130,7 @@ class WSwan(Chip):
                 case 0x9E:
                     self.set_speaker_vol(value, dual, ctx)
                 case _:
-                    # TODO: support these!
-                    # https://ws.nesdev.org/wiki/Hyper_Voice
-                    if register in [0x64, 0x65, 0x66, 0x67, 0x69, 0x6A, 0x6B]:
-                        self.usedHyperVoice = True
-                    else:
-                        self.reportUnknownRegister(register, value, ctx)
+                    self.reportUnknownRegister(register, value, ctx)
         elif cmd == 0xC6:  # write to wavetable memory
             mem_offset = (operands[0] << 8) + operands[1]
             value: int = operands[2]
@@ -392,10 +384,3 @@ class WSwan(Chip):
         self.output_wavetables(ctx)
         self.flushPcm(ctx)  # if we never got the end of voice mode
         self.write_sample_files(ctx)
-
-        if self.usedHyperVoice:
-            print(
-                "WARNING: WonderSwan Color used Hyper Voice mode at least once. "
-                "This is currently not supported, so the output is probably missing some samples. "
-                "Check very carefully against the original track."
-            )
