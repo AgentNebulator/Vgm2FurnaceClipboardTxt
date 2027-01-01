@@ -2,7 +2,7 @@ from __future__ import annotations
 import struct
 import math
 from typing import TYPE_CHECKING, Literal
-from furnacehelper import PROJECT_FILE_FORMAT_VER, PATTERN_SIZE, CHROMATIC_SCALE, FurnaceChannel
+from furnacehelper import PROJECT_FILE_FORMAT_VER, PATTERN_SIZE, CHROMATIC_SCALE, FurnaceChannel, FurnaceRawNote
 from chips.base import Flag
 
 if TYPE_CHECKING:
@@ -101,8 +101,13 @@ def patternHelper(patternLines: list[FurnaceChannel]) -> bytearray:
 
         if noteBit:
             assert(line.note is not None)
-            # TODO: we should do something with raw frequency mode maybe
-            patternData += getIntOfNoteName(line.note.string).to_bytes(1, LE)
+            if isinstance(line.note, FurnaceRawNote):
+                # Using raw frequency mode
+                patternData += (183).to_bytes(1, LE) # "183 is raw frequency (>=248)"
+                patternData += (0x80000000 | line.note.rawValue).to_bytes(4, LE)
+            else:
+                # normal note
+                patternData += getIntOfNoteName(line.note.string).to_bytes(1, LE)
         if instBit:
             assert (line.instrument is not None)
             patternData += line.instrument.getInt().to_bytes(1, LE)

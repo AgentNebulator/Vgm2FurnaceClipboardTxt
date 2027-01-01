@@ -79,9 +79,8 @@ def main():
         context.clipboardOutput.write("--- List of chips ---\n")
         for chipName, chip in context.chips.items():
             context.clipboardOutput.write(
-                f"{chipName}{
-                    " (x2)" if chip.DUAL else ""
-                }, clock speed {chip.CLOCK_SPEED / 1000000.0}\n"
+                f"{chipName}{' (x2)' if chip.DUAL else ''}, "
+                f"clock speed {chip.CLOCK_SPEED / 1000000.0}\n"
             )
             for key, flag in chip.flags.items():
                 context.clipboardOutput.write(flag.legacyFallbackMessage)
@@ -161,8 +160,8 @@ def main():
     context.lines[-1].addEffect(0, FurnaceEffect("FF00"))
 
     if context.totalSamples and samplePosition != context.totalSamples:
-        warning = f"WARNING Frame count mismatch ({samplePosition} frames counted vs. {
-            context.totalSamples} total samples expected)"
+        warning = (f"WARNING: Frame count mismatch ({samplePosition} frames counted vs. "
+                  f"{context.totalSamples} total samples expected)")
         print(warning)
         context.debug.write(f"{warning}\n")
 

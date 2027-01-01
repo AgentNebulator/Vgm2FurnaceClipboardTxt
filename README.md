@@ -3,7 +3,7 @@
 - python adaptation by agentnebulator and faces in the clouds (telescopeman)
 - adapted for the use of high quality ripping on SiIvaGunner
 
-Requires Python 3.12+.
+Requires Python 3.11+.
 
 -------------------------------
 
@@ -24,10 +24,15 @@ The program currently supports:
 We may incorporate a few more chips, with a focus on ones that don't have other good tools
 ...and excluding ones where it doesn't make sense to make rips in a tracker at all (looking at you, Genesis)!
 
-The most notable inaccuracies and bugs are listed on the Issues page on GitHub. If you run into any of these, we recommend either using a rendered stem to replace the part in your rip and/or fixing accuracy issues by ear.
+The most notable inaccuracies and bugs are listed on the Issues page on GitHub.
+If you run into any of these, we recommend either using a rendered stem to replace the part in your rip 
+and/or fixing accuracy issues by ear.
 
-ES5503 (Apple IIgs) requires LTVA1's Furnace-B fork.
-You can find that here: https://github.com/LTVA1/furnace/releases/tag/nightly-build
+Unavoidable workarounds:
+
+- ES5503 (Apple IIgs) requires LTVA1's Furnace-B fork. You can find that here: https://github.com/LTVA1/furnace/releases/tag/nightly-build
+- Game Boy legacy clipboard output has VERY inaccurate noise due to clipboard not supporting raw frequency notes.
+- Conversely, raw frequency isn't supported yet in Furnace arpeggio macros, so you may be stuck editing Game Boy on Speed 1  if your track has lots of quick changes in raw frequency values that can't be converted to instruments.
 
 -------------------------------
 

@@ -40,6 +40,9 @@ class ayReg(IntEnum):
     AY_NOISEOR  = 0x1a,
     AY_TEST     = 0x1f
 
+# To allow Python 3.11 support
+AY_REG_VALUES = {m.value for m in ayReg}
+
 class CONFIG_T(IntEnum):
     PSG_DEFAULT = 0x0,
     PSG_PIN26_IS_CLKSEL = 0x1,
@@ -184,7 +187,7 @@ class AY8910(Chip):
                         self.ay8910_write_reg(i + 0x10, 0, ctx)
             # the shape nibble itself gets handled by flushRow so that's all
 
-        elif r not in ayReg:
+        elif r not in AY_REG_VALUES:
             self.m_regs[r] = 0 # reserved, set as 0
 
         # for all the others we don't need to do anything other than putting in the reg
@@ -198,7 +201,7 @@ class AY8910(Chip):
             noisePeriod = self.m_regs[ayReg.AY_NOISEPER] & 0xff
             self.writeEffect(0, 0x21, noisePeriod, ctx)
         else:           # all other variants
-            # furnace and LL-tracker make it so you gotta do 31 minus the register noisefreq
+            # Furnace and LL-tracker make it so you have to do 31 minus the register noisefreq
             noisePeriod = self.m_regs[ayReg.AY_NOISEPER] & 0x1f
             self.writeEffect(0, 0x21, 31 - noisePeriod, ctx)
         self.writeEffect(0, 0x23, self.m_regs[ayReg.AY_EAFINE], ctx)

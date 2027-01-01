@@ -178,8 +178,8 @@ class ContextManager:
             if value.type() not in self.chips[chipName].NON_PERSISTENT_EFFECTS:
                 key = (index, value.type())
                 if self.lastEffect.get(key) == value.string:
-                    self.debug.write(f"Skipping redundant {
-                                     value.string} on ch{index}\n")
+                    self.debug.write(f"Skipping redundant "
+                                     f"{value.string} on ch{index}\n")
                     return
                 self.lastEffect[key] = value.string
 
@@ -189,9 +189,10 @@ class ContextManager:
         oldValue = line.get(index, cell)
 
         if oldValue != value and not isBlank(oldValue):
+            assert oldValue is not None
             self.collisions[cell] += 1
-            self.debug.write(f"WARNING: Overwrote {cell}: {
-                oldValue.string} with {value.string}!\n")
+            self.debug.write(f"WARNING: Overwrote {cell}: "
+                             f"{oldValue.string} with {value.string}!\n")
 
         self.debug.write(line.debugString() + "\n")
 
@@ -257,8 +258,8 @@ class ContextManager:
             for effect in effects:
                 if effect.string == default:
                     effects.remove(effect)
-                    self.debug.write(f"Stripped default {
-                                     default} from ch{column} on row 0\n")
+                    self.debug.write(f"Stripped default "
+                                     f"{default} from ch{column} on row 0\n")
                     break
 
     def close(self):
