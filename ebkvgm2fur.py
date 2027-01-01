@@ -7,7 +7,7 @@ import argparse
 from vgmtables import COMMAND_TO_CHIP, vgmOperandCount, CHIP_NAME_ALIASES
 from context import ContextManager
 from furwriter import makeFurFile
-from furnacehelper import Cell, FurnaceEffect
+from furnacehelper import FurnaceEffect
 
 
 def parseArguments():
