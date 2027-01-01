@@ -8,8 +8,10 @@ if TYPE_CHECKING:
     from context import ContextManager
 
 # Divisors for MHz levels
-DIV_64 = 28   # divisor for 1.78979 MHz clock to 63.9211 kHz
-DIV_15 = 114  # divisor for 1.78979 MHz clock to 15.6999 kHz
+DIV_64 = 28           # divisor for 1.78979 MHz clock to 63.9211 kHz
+MAME_DIV_15 = 114     # MAME's divisor for 1.78979 MHz clock to 15.6999 kHz. Furnace is different!
+DIV_BUZZ = 70         # wave 6 divides by a further 5 then 2: pokey.cpp:205-207
+DIV_BUZZ_HICLK = 2.5  # wave 6 on the high clock: times 2 then 5: pokey.cpp:222-225
 
 # AUDCx
 VOLUME_ONLY = 0x10
@@ -22,12 +24,12 @@ CH12_JOINED = 0x10  # ch 0+1 become one 16-bit counter
 CH34_JOINED = 0x08  # ch 2+3 become one 16-bit counter
 CH1_FILTER = 0x04   # highpass on ch 0
 CH2_FILTER = 0x02   # highpass on ch 1
-CLK_15KHZ = 0x01    # base divider 114 instead of 28
+CLK_15KHZ = 0x01
 
 # Pitch calculation
-def pokeyHz(audioFrequency, clock, divider, offset):
-    """Base 64 kHz mode. AUDCTL can change the divider (15 kHz) or the offset."""
-    return (clock / divider) / (audioFrequency + offset)
+def pokeyHz(audioFrequency, clock, divider):
+    """Furnace decrements the period once before writing it: pokey.cpp:241."""
+    return (clock / divider) / (audioFrequency + 1)
 
 
 class Pokey(Chip):
@@ -53,26 +55,34 @@ class Pokey(Chip):
         self.pendingNote: list[bool] = [False] * self.CHANNELS  # did we edit a register that affects this note?
         self.lastNote: list[str | None] = [None] * self.CHANNELS
 
-    def clockFor(self, channel) -> tuple[int, int]:
-        # Get divider and offset for a channel depending on current AUDCTL
+    def clockFor(self, channel) -> float:
+        # Get divider for a channel depending on current AUDCTL and wave
         # source: https://github.com/mamedev/mame/blob/master/src/devices/sound/pokey.cpp
+        # Furnace scales the period per wave: pokey.cpp:203-231
 
-        localchannel = channel % self.BASE_CHANNELS
+        local = channel % self.BASE_CHANNELS
         dual = channel >= self.BASE_CHANNELS
-        localaudctl = self.audctl[dual]
+        audctl = self.audctl[dual]
 
-        if (localchannel == 0 and localaudctl & CH1_HICLK) or (localchannel == 2 and localaudctl & CH3_HICLK):
-            divider = 1
-            offset = 7 if self.isPairedLow(channel) else 4
+        wave = (self.control[self.audcChannel(channel)] >> 5) & 0b111
+        if wave == 7:
+            wave = 5  # PURE short-circuits POLY4: MAME pokey.cpp:1213-1216
+            # Furnace uses 7 for something else
+
+        buzz = wave == 6
+
+        if (local == 0 and audctl & CH1_HICLK) or (local == 2 and audctl & CH3_HICLK):
+            if buzz: divider = DIV_BUZZ_HICLK
+            else: divider = 1
         else:
-            offset = 1
+            if buzz: divider = DIV_BUZZ
+            else: divider = DIV_64
 
-            if localaudctl & CLK_15KHZ:
-                divider = DIV_15
-            else:
-                divider = DIV_64
+            if audctl & CLK_15KHZ:
+                # 15 kHz base is a further /4 on top of the wave: pokey.cpp:233-235
+                divider *= 4
 
-        return divider, offset
+        return divider
 
     def isPairedLow(self, channel: int) -> bool:
         # Is this channel the low byte of a joined pair?
@@ -139,7 +149,8 @@ class Pokey(Chip):
             # 0b1110_0000
 
             wave = (deFactoAUDC >> 5) & 0b111
-            print(f"{deFactoAUDC:0b}")
+            if wave == 7:
+                wave = 5  # PURE short-circuits POLY4
             self.writeVolume(channel, deFactoVolume, ctx)
             self.writeEffect(channel, 0x10, wave, ctx)
 
@@ -169,7 +180,7 @@ class Pokey(Chip):
 
             phz = pokeyHz(self.periodFor(channel),
                           self.CLOCK_SPEED,
-                          *self.clockFor(channel))
+                          self.clockFor(channel))
 
             if phz > 0:
                 noteName, detune = hzToNoteName(phz)
