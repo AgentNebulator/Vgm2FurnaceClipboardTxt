@@ -57,18 +57,9 @@ def main():
     inputPath = arguments.input
     baseOutputPath = arguments.output or inputPath
     baseOutputPath = baseOutputPath.removesuffix(".fur")
-    clipboardPath: str = baseOutputPath + ".txt"
-    debugPath: str = (baseOutputPath + "_debug.txt") if debugOn else ""
 
-    assetDir: str = baseOutputPath + "_assets"
-    furFilePath = baseOutputPath + ".fur"
-
-    # TODO: maybe passing in this many variables indicates more stuff
-    #  should be processed directly inside ContextManager,
-    #  or maybe there's another solution
     context = ContextManager(
-        inputPath, clipboardPath, debugPath,
-        furFilePath, assetDir, isPal, isLegacy
+        inputPath, baseOutputPath, debugOn, isPal, isLegacy
     )
 
     # skip to values
