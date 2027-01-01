@@ -1,6 +1,7 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
 from chips.base import Chip
+from furnacehelper import hzToNoteName
 
 if TYPE_CHECKING:
     # jank way to avoid circular dependency
@@ -9,6 +10,9 @@ if TYPE_CHECKING:
 # Divisors for MHz levels
 DIV_64 = 28   # divisor for 1.78979 MHz clock to 63.9211 kHz
 DIV_15 = 114  # divisor for 1.78979 MHz clock to 15.6999 kHz
+
+# AUDCx
+VOLUME_ONLY = 0x10
 
 # AUDCTL bits, from MAME src/devices/sound/pokey.cpp:143-152
 POLY9 = 0x80        # noise timbre, 9-bit vs 17-bit
@@ -23,7 +27,7 @@ CLK_15KHZ = 0x01    # base divider 114 instead of 28
 # Pitch calculation
 def pokeyHz(audioFrequency, clock, divider, offset):
     """Base 64 kHz mode. AUDCTL can change the divider (15 kHz) or the offset."""
-    return (clock / divider) / (2 * (audioFrequency + offset))
+    return (clock / divider) / (audioFrequency + offset)
 
 
 class Pokey(Chip):
@@ -39,13 +43,15 @@ class Pokey(Chip):
         super().__init__(clockSpeed, dualChip, 4)
 
         # AUDF, indexed by Pokey channel 0-3
-        self.freqs: list[int] = [0] * self.CHANNELS
-        # AUDC: distortion, volume-only flag, vol
-        self.control: list[int] = [0] * self.CHANNELS
+        self.freqs: list[int] = [0] * self.CHANNELS     # per-channel
+        # AUDC: wave, volume-only flag, vol
+        self.control: list[int] = [0] * self.CHANNELS   # per-channel
         # clock select and channel-joining flags
-        self.audctl: list[int] = [0] * self.CHIP_COUNT # one for each chip
+        self.audctl: list[int] = [0] * self.CHIP_COUNT  # per-chip
 
-        self.lastWave: list[int] = [-1] * self.CHANNELS
+        # per-channel helper variables
+        self.pendingNote: list[bool] = [False] * self.CHANNELS  # did we edit a register that affects this note?
+        self.lastNote: list[str | None] = [None] * self.CHANNELS
 
     def clockFor(self, channel) -> tuple[int, int]:
         # Get divider and offset for a channel depending on current AUDCTL
@@ -92,7 +98,7 @@ class Pokey(Chip):
         return self.freqs[channel]
 
     def audcChannel(self, channel: int) -> int:
-        # For a joined pair, the AUDC (distortion and volume) lives in the high channel
+        # For a joined pair, the AUDC (wave and volume) lives in the high channel
         # source: MAME pokey.cpp:1209–1221, Furnace pokey.cpp:287–293
         return channel + 1 if self.isPairedLow(channel) else channel
 
@@ -111,8 +117,9 @@ class Pokey(Chip):
             channel = (register >> 1) + self.get_dual_offset(dual)
             self.freqs[channel] = data
             if self.isPairedHigh(channel):
+                # We want to notify the low-paired channel instead
                 channel -= 1
-            self.emit_note(channel, ctx)
+            self.pendingNote[channel] = True
         # AUDC, one register per channel (0x01, 0x03, 0x05, 0x07)
         elif register in (0x01, 0x03, 0x05, 0x07):
             channel = (register >> 1) + self.get_dual_offset(dual)
@@ -123,45 +130,51 @@ class Pokey(Chip):
             deFactoVolume = deFactoAUDC & 0x0F
             if self.isPairedHigh(channel):
                 channel -= 1
-            self.emit_note(channel, ctx)
+            self.pendingNote[channel] = True
 
-            # AUDC bits 5-7 are the distortion field, and Furnace's wave index
+            # AUDC bits 5-7 are the wave field, and Furnace's wave index
             # is that value directly (waveMap[8]={0,1,2,3,4,5,6,6} in
             # Furnace src/engine/platform/pokey.cpp:60, applied at :287)
 
+            # 0b1110_0000
+
             wave = (deFactoAUDC >> 5) & 0b111
-            if wave != self.lastWave[channel]:
-                self.lastWave[channel] = wave
-                self.writeEffect(channel, 0x10, wave, ctx)
-                self.writeVolume(channel, deFactoVolume, ctx)
+            print(f"{deFactoAUDC:0b}")
+            self.writeVolume(channel, deFactoVolume, ctx)
+            self.writeEffect(channel, 0x10, wave, ctx)
 
         # AUDCTL: clock select, 1.79 MHz channels, 16-bit channel pairs
         elif register == 0x08:
             self.audctl[dual] = data
 
-            # Unsure if generalizable to dual chip
-            for channel in range(len(self.control)):
-                self.emit_note(channel, ctx)
+            for channel in self.get_channel_range(dual):
+                self.pendingNote[channel] = True
             self.place_effect(self.get_channel_range(dual), 0x11, data, ctx)
         else:
             self.reportUnknownRegister(register, data, ctx)
 
-    def emit_note(self, channel: int, ctx: ContextManager):
-        """Pokey needs BOTH AUDF and AUDC before a pitch means anything, and songs
-        write them in either order, so this is called on every write to either."""
-        control = self.control[self.audcChannel(channel)]
-        if self.isPairedHigh(channel):
-            # Merged channel just acting as upper byte for the other.
-            return
-        if (control & 0b1010_0000) != 0b1010_0000:
-            # TODO implement pokey noise bruh
-            ctx.debug.write(
-                "Pokey noise not currently supported, note was skipped!\n")
-            return                          # noise not pitch
-        if control & 0b0001_0000:
-            return                          # just volume level (?)
+    def flushRow(self, ctx: ContextManager):
+        for channel in range(self.CHANNELS):
+            if not self.pendingNote[channel]:
+                continue
+            self.pendingNote[channel] = False
 
-        phz = pokeyHz(self.periodFor(channel),
-                      self.CLOCK_SPEED, *self.clockFor(channel))
-        if phz > 0:
-            self.writeNoteFromHz(channel, phz, ctx)
+            if self.isPairedHigh(channel):
+                # Merged channel just acting as upper byte for another.
+                continue
+
+            control = self.control[self.audcChannel(channel)]
+            if control & VOLUME_ONLY:
+                continue  # Volume only, not pitch (we already wrote volume dw)
+
+            phz = pokeyHz(self.periodFor(channel),
+                          self.CLOCK_SPEED,
+                          *self.clockFor(channel))
+
+            if phz > 0:
+                noteName, detune = hzToNoteName(phz)
+                self.applyDetune(channel, detune, ctx)
+                if noteName != self.lastNote[channel]:
+                    self.lastNote[channel] = noteName
+                    self.writeNote(channel, noteName, ctx, -1, hz=phz)
+                    #self.writeNoteFromHz(channel, phz, ctx)

@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 # https://ia600509.us.archive.org/20/items/General_Instrument_AY-3-8910/General_Instrument_AY-3-8910.pdf
 
 
-def ssgHz(period, clock, divider=32):
+def ssgHz(period, clock, divider=16):
     return 0 if period < 1 else clock / (divider * period)
 
 
@@ -24,7 +24,8 @@ def fmHz(fnum: int, _block: int, clock: int) -> float:
     # extremely scary that the block is not necessary at all
     # tested with a VGM exported from furnace, containing every note
     # all of them were correct
-    return fnum * (clock / 144) / (2 ** 20)
+    # adjusted math to match furnacehelper octave change from a while ago
+    return fnum * (clock / 144) / (2 ** 19)
 
 
 # internal order differs from expected order

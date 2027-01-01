@@ -200,7 +200,7 @@ class GBDMG(Chip):
         return (highPeriod << 8) | AUDXLOW  # concatenate the low to the high
 
     def hz(self, period) -> float: # for the tonal channels
-        return self.CLOCK_SPEED / (32 * (2048 - period))
+        return self.CLOCK_SPEED / (16 * (2048 - period))
 
     def noiseNote(self, whichChip) -> str:
         # remove bit 3 which is LFSR width
